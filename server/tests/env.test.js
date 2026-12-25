@@ -1,0 +1,97 @@
+import { describe, it, expect } from 'vitest';
+
+import { parseEnv } from '../src/config/env.js';
+
+describe('Environment Configuration', () => {
+  it('should accept valid environment configuration', () => {
+    const config = parseEnv({
+      PORT: '4000',
+      NODE_ENV: 'production',
+      CLIENT_URL: 'https://app.example.com',
+    });
+
+    expect(config).toEqual({
+      PORT: 4000,
+      NODE_ENV: 'production',
+      CLIENT_URL: 'https://app.example.com',
+    });
+    expect(Object.isFrozen(config)).toBe(true);
+  });
+
+  it('should apply default values when variables are missing or empty', () => {
+    expect(parseEnv({})).toEqual({
+      PORT: 5000,
+      NODE_ENV: 'development',
+      CLIENT_URL: 'http://localhost:5173',
+    });
+
+    expect(
+      parseEnv({
+        PORT: '',
+        NODE_ENV: '   ',
+        CLIENT_URL: '',
+      }),
+    ).toEqual({
+      PORT: 5000,
+      NODE_ENV: 'development',
+      CLIENT_URL: 'http://localhost:5173',
+    });
+  });
+
+  it('should reject invalid non-numeric ports without leaking raw values', () => {
+    expect(() => parseEnv({ PORT: 'secret-port' })).toThrow(/PORT:/);
+    expect(() => parseEnv({ PORT: 'secret-port' })).not.toThrow(/secret-port/);
+    expect(() => parseEnv({ PORT: '5000px' })).toThrow(/PORT:/);
+  });
+
+  it('should reject negative, zero, fractional and out-of-range ports', () => {
+    for (const invalidPort of ['-1', '0', '5000.5', '65536', 5000.5, 0, -10, 70000]) {
+      expect(() => parseEnv({ PORT: invalidPort })).toThrow(/PORT:/);
+    }
+  });
+
+  it('should reject invalid NODE_ENV values without leaking raw values', () => {
+    expect(() => parseEnv({ NODE_ENV: 'staging-secret' })).toThrow(/NODE_ENV:/);
+    expect(() => parseEnv({ NODE_ENV: 'staging-secret' })).not.toThrow(/staging-secret/);
+  });
+
+  it('should reject invalid CLIENT_URL values without leaking raw values', () => {
+    expect(() => parseEnv({ CLIENT_URL: 'not-a-valid-secret-url' })).toThrow(
+      /CLIENT_URL:/,
+    );
+    expect(() => parseEnv({ CLIENT_URL: 'not-a-valid-secret-url' })).not.toThrow(
+      /not-a-valid-secret-url/,
+    );
+    expect(() => parseEnv({ CLIENT_URL: 'ftp://example.com' })).toThrow(
+      /http or https protocol/,
+    );
+  });
+
+  it('should normalize CLIENT_URL trailing slashes and origin casing', () => {
+    const config = parseEnv({ CLIENT_URL: 'HTTP://LOCALHOST:5173/' });
+
+    expect(config.CLIENT_URL).toBe('http://localhost:5173');
+  });
+
+  it('should reject CLIENT_URL paths, credentials, query parameters and fragments', () => {
+    expect(() => parseEnv({ CLIENT_URL: 'https://example.com/app' })).toThrow(
+      /non-root path/,
+    );
+    expect(() =>
+      parseEnv({ CLIENT_URL: 'https://user:supersecret@example.com' }),
+    ).toThrow(/credentials/);
+    expect(() =>
+      parseEnv({ CLIENT_URL: 'https://user:supersecret@example.com' }),
+    ).not.toThrow(/supersecret/);
+    expect(() => parseEnv({ CLIENT_URL: 'https://example.com?token=secret' })).toThrow(
+      /query parameters/,
+    );
+    expect(() => parseEnv({ CLIENT_URL: 'https://example.com?' })).toThrow(
+      /query parameters/,
+    );
+    expect(() => parseEnv({ CLIENT_URL: 'https://example.com#section' })).toThrow(
+      /fragments/,
+    );
+    expect(() => parseEnv({ CLIENT_URL: 'https://example.com#' })).toThrow(/fragments/);
+  });
+});
