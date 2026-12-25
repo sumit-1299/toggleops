@@ -1,12 +1,7 @@
-import 'dotenv/config';
-import { parseEnv } from './config/env.js';
-import { connectDatabase, disconnectDatabase } from './config/database.js';
-import app from './app.js';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const SHUTDOWN_TIMEOUT_MS = 10000;
-
-let server = null;
-let isShuttingDown = false;
+const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10000;
 
 function closeHttpServer(httpServer) {
   return new Promise((resolve, reject) => {
@@ -27,73 +22,123 @@ function closeHttpServer(httpServer) {
   });
 }
 
-async function shutdown(signal) {
-  if (isShuttingDown) {
-    return;
+export function createServerLifecycle({
+  app,
+  parseEnv,
+  connectDatabase,
+  disconnectDatabase,
+  envSource = process.env,
+  processRef = process,
+  logger = console,
+  shutdownTimeoutMs = DEFAULT_SHUTDOWN_TIMEOUT_MS,
+}) {
+  let server = null;
+  let isShuttingDown = false;
+
+  async function shutdown(signal, initialExitCode = 0) {
+    if (isShuttingDown) {
+      return;
+    }
+
+    isShuttingDown = true;
+    logger.log(`Received ${signal}. Starting graceful shutdown...`);
+
+    const forceExitTimer = setTimeout(() => {
+      logger.error('Graceful shutdown timed out');
+      processRef.exit(1);
+    }, shutdownTimeoutMs);
+    forceExitTimer.unref?.();
+
+    let exitCode = initialExitCode;
+
+    try {
+      await closeHttpServer(server);
+      server = null;
+      await disconnectDatabase();
+      logger.log('Graceful shutdown completed');
+    } catch (error) {
+      exitCode = 1;
+      logger.error(
+        'Error during graceful shutdown:',
+        error instanceof Error ? error.message : 'Unknown error',
+      );
+    } finally {
+      clearTimeout(forceExitTimer);
+      processRef.exit(exitCode);
+    }
   }
 
-  isShuttingDown = true;
-  console.log(`Received ${signal}. Starting graceful shutdown...`);
+  async function start() {
+    const startupEnv = parseEnv(envSource, { requireDatabase: true });
 
-  const forceExitTimer = setTimeout(() => {
-    console.error('Graceful shutdown timed out');
-    process.exit(1);
-  }, SHUTDOWN_TIMEOUT_MS);
-  forceExitTimer.unref?.();
+    await connectDatabase(startupEnv.MONGODB_URI);
 
-  let exitCode = 0;
+    let resolveListen;
+    let rejectListen;
 
-  try {
-    await closeHttpServer(server);
-    server = null;
-    await disconnectDatabase();
-    console.log('Graceful shutdown completed');
-  } catch (error) {
-    exitCode = 1;
-    console.error(
-      'Error during graceful shutdown:',
-      error instanceof Error ? error.message : 'Unknown error',
-    );
-  } finally {
-    clearTimeout(forceExitTimer);
-    process.exit(exitCode);
-  }
-}
-
-async function startServer() {
-  const startupEnv = parseEnv(process.env, { requireDatabase: true });
-
-  await connectDatabase(startupEnv.MONGODB_URI);
-
-  await new Promise((resolve, reject) => {
-    const onListenError = (err) => {
-      reject(err);
-    };
-
-    const httpServer = app.listen(startupEnv.PORT, () => {
-      httpServer.off('error', onListenError);
-      server = httpServer;
-      console.log(`ToggleOps API running on port ${startupEnv.PORT}`);
-      resolve();
+    const listenPromise = new Promise((resolve, reject) => {
+      resolveListen = resolve;
+      rejectListen = reject;
     });
 
-    httpServer.once('error', onListenError);
-  });
+    const httpServer = app.listen(startupEnv.PORT, (error) => {
+      if (error) {
+        rejectListen(error);
+        return;
+      }
 
-  server.on('error', () => {
-    console.error('HTTP server encountered a runtime error');
-    shutdown('SERVER_ERROR');
-  });
+      resolveListen();
+    });
 
-  process.on('SIGINT', () => shutdown('SIGINT'));
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
+    await listenPromise;
+    server = httpServer;
+    logger.log(`ToggleOps API running on port ${startupEnv.PORT}`);
+
+    server.on('error', () => {
+      logger.error('HTTP server encountered a runtime error');
+      shutdown('SERVER_ERROR', 1);
+    });
+
+    processRef.on('SIGINT', () => shutdown('SIGINT'));
+    processRef.on('SIGTERM', () => shutdown('SIGTERM'));
+  }
+
+  async function run() {
+    try {
+      await start();
+    } catch (error) {
+      await disconnectDatabase().catch(() => {});
+      logger.error(
+        'Failed to start ToggleOps API:',
+        error instanceof Error ? error.message : 'Unknown error',
+      );
+      processRef.exit(1);
+    }
+  }
+
+  return {
+    start,
+    run,
+    shutdown,
+  };
 }
 
-startServer().catch(async (error) => {
-  await disconnectDatabase().catch(() => {});
-  console.error(
-    'Failed to start ToggleOps API:',
-    error instanceof Error ? error.message : 'Unknown error',
-  );
-  process.exit(1);
-});
+const isEntrypoint =
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isEntrypoint) {
+  await import('dotenv/config');
+  const { parseEnv } = await import('./config/env.js');
+  const { connectDatabase, disconnectDatabase } = await import('./config/database.js');
+  const { default: app } = await import('./app.js');
+
+  const lifecycle = createServerLifecycle({
+    app,
+    parseEnv,
+    connectDatabase,
+    disconnectDatabase,
+  });
+
+  await lifecycle.run();
+}
