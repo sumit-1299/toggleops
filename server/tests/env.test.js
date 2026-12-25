@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { parseEnv } from '../src/config/env.js';
+import { parseDurationToMs, parseEnv } from '../src/config/env.js';
 
 describe('Environment Configuration', () => {
   it('should accept valid environment configuration', () => {
@@ -143,5 +143,37 @@ describe('Environment Configuration', () => {
         /supersecret/,
       );
     }
+  });
+
+  it('should require a JWT_SECRET of at least 32 bytes when requireAuth is true', () => {
+    const validSecret = 'a'.repeat(32);
+
+    const config = parseEnv({ JWT_SECRET: validSecret }, { requireAuth: true });
+    expect(config.JWT_SECRET).toBe(validSecret);
+    expect(config.JWT_EXPIRES_IN).toBe('1h');
+
+    expect(() => parseEnv({}, { requireAuth: true })).toThrow(/JWT_SECRET is required/);
+    expect(() => parseEnv({ JWT_SECRET: '   ' }, { requireAuth: true })).toThrow(
+      /JWT_SECRET is required/,
+    );
+
+    const shortSecret = 'too-short-secret-value';
+    expect(() => parseEnv({ JWT_SECRET: shortSecret }, { requireAuth: true })).toThrow(
+      /at least 32 bytes/,
+    );
+    expect(() =>
+      parseEnv({ JWT_SECRET: shortSecret }, { requireAuth: true }),
+    ).not.toThrow(/too-short-secret-value/);
+  });
+
+  it('should validate JWT_EXPIRES_IN and convert durations to milliseconds', () => {
+    expect(parseEnv({ JWT_EXPIRES_IN: '30m' }).JWT_EXPIRES_IN).toBe('30m');
+    expect(() => parseEnv({ JWT_EXPIRES_IN: 'never' })).toThrow(/JWT_EXPIRES_IN:/);
+    expect(() => parseEnv({ JWT_EXPIRES_IN: '0h' })).toThrow(/JWT_EXPIRES_IN:/);
+
+    expect(parseDurationToMs('1h')).toBe(3600000);
+    expect(parseDurationToMs('15m')).toBe(900000);
+    expect(parseDurationToMs('7d')).toBe(604800000);
+    expect(() => parseDurationToMs('bad')).toThrow(/JWT_EXPIRES_IN/);
   });
 });
