@@ -3,8 +3,34 @@ import { z } from 'zod';
 const DEFAULT_PORT = 5000;
 const DEFAULT_NODE_ENV = 'development';
 const DEFAULT_CLIENT_URL = 'http://localhost:5173';
+export const DEFAULT_JWT_EXPIRES_IN = '1h';
+export const MIN_JWT_SECRET_BYTES = 32;
+
 const MONGO_URI_ERROR =
   'MONGODB_URI must be a valid mongodb:// or mongodb+srv:// connection URI';
+const JWT_SECRET_ERROR = `JWT_SECRET must be at least ${MIN_JWT_SECRET_BYTES} bytes`;
+const JWT_EXPIRES_IN_ERROR =
+  'JWT_EXPIRES_IN must be a positive duration such as 30m, 1h or 7d';
+
+const DURATION_UNITS_MS = {
+  s: 1000,
+  m: 60 * 1000,
+  h: 60 * 60 * 1000,
+  d: 24 * 60 * 60 * 1000,
+};
+
+export function parseDurationToMs(duration) {
+  if (typeof duration !== 'string') {
+    throw new Error(JWT_EXPIRES_IN_ERROR);
+  }
+
+  const match = /^([1-9]\d*)([smhd])$/.exec(duration.trim());
+  if (!match) {
+    throw new Error(JWT_EXPIRES_IN_ERROR);
+  }
+
+  return Number(match[1]) * DURATION_UNITS_MS[match[2]];
+}
 
 const portSchema = z.preprocess(
   (value) => {
@@ -139,21 +165,86 @@ const requiredMongoUriSchema = z.preprocess(
     .refine(isValidMongoUri, { message: MONGO_URI_ERROR }),
 );
 
-function buildEnvSchema(requireDatabase) {
+function hasMinJwtSecretBytes(value) {
+  return (
+    typeof value === 'string' &&
+    value.trim() !== '' &&
+    Buffer.byteLength(value, 'utf8') >= MIN_JWT_SECRET_BYTES
+  );
+}
+
+const optionalJwtSecretSchema = z.preprocess(
+  (value) => {
+    if (value === undefined) return undefined;
+    if (typeof value === 'string' && value.trim() === '') return undefined;
+    return value;
+  },
+  z
+    .string(JWT_SECRET_ERROR)
+    .refine(hasMinJwtSecretBytes, { message: JWT_SECRET_ERROR })
+    .optional(),
+);
+
+const requiredJwtSecretSchema = z.preprocess(
+  (value) => {
+    if (typeof value === 'string' && value.trim() === '') return '';
+    return value;
+  },
+  z
+    .string('JWT_SECRET is required')
+    .min(1, 'JWT_SECRET is required')
+    .refine(hasMinJwtSecretBytes, { message: JWT_SECRET_ERROR }),
+);
+
+const optionalJwtExpiresInSchema = z.preprocess(
+  (value) => {
+    if (value === undefined) return undefined;
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed === '' ? undefined : trimmed;
+    }
+    return value;
+  },
+  z
+    .string(JWT_EXPIRES_IN_ERROR)
+    .regex(/^[1-9]\d*[smhd]$/, JWT_EXPIRES_IN_ERROR)
+    .optional(),
+);
+
+const requiredJwtExpiresInSchema = z.preprocess(
+  (value) => {
+    if (value === undefined) return DEFAULT_JWT_EXPIRES_IN;
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed === '' ? DEFAULT_JWT_EXPIRES_IN : trimmed;
+    }
+    return value;
+  },
+  z.string(JWT_EXPIRES_IN_ERROR).regex(/^[1-9]\d*[smhd]$/, JWT_EXPIRES_IN_ERROR),
+);
+
+function buildEnvSchema(requireDatabase, requireAuth) {
   return z.object({
     PORT: portSchema,
     NODE_ENV: nodeEnvSchema,
     CLIENT_URL: clientUrlSchema,
     MONGODB_URI: requireDatabase ? requiredMongoUriSchema : optionalMongoUriSchema,
+    JWT_SECRET: requireAuth ? requiredJwtSecretSchema : optionalJwtSecretSchema,
+    JWT_EXPIRES_IN: requireAuth ? requiredJwtExpiresInSchema : optionalJwtExpiresInSchema,
   });
 }
 
-export function parseEnv(rawEnv = process.env, { requireDatabase = false } = {}) {
-  const result = buildEnvSchema(requireDatabase).safeParse({
+export function parseEnv(
+  rawEnv = process.env,
+  { requireDatabase = false, requireAuth = false } = {},
+) {
+  const result = buildEnvSchema(requireDatabase, requireAuth).safeParse({
     PORT: rawEnv.PORT,
     NODE_ENV: rawEnv.NODE_ENV,
     CLIENT_URL: rawEnv.CLIENT_URL,
     MONGODB_URI: rawEnv.MONGODB_URI,
+    JWT_SECRET: rawEnv.JWT_SECRET,
+    JWT_EXPIRES_IN: rawEnv.JWT_EXPIRES_IN,
   });
 
   if (!result.success) {
@@ -165,8 +256,10 @@ export function parseEnv(rawEnv = process.env, { requireDatabase = false } = {})
   }
 
   const data = { ...result.data };
-  if (data.MONGODB_URI === undefined) {
-    delete data.MONGODB_URI;
+  for (const key of ['MONGODB_URI', 'JWT_SECRET', 'JWT_EXPIRES_IN']) {
+    if (data[key] === undefined) {
+      delete data[key];
+    }
   }
 
   return Object.freeze(data);

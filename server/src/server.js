@@ -69,7 +69,7 @@ export function createServerLifecycle({
   }
 
   async function start() {
-    const startupEnv = parseEnv(envSource, { requireDatabase: true });
+    const startupEnv = parseEnv(envSource, { requireDatabase: true, requireAuth: true });
 
     await connectDatabase(startupEnv.MONGODB_URI);
 
