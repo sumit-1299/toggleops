@@ -94,4 +94,54 @@ describe('Environment Configuration', () => {
     );
     expect(() => parseEnv({ CLIENT_URL: 'https://example.com#' })).toThrow(/fragments/);
   });
+
+  it('should accept valid mongodb:// and mongodb+srv:// URIs', () => {
+    const localConfig = parseEnv(
+      {
+        MONGODB_URI: '  mongodb://localhost:27017/toggleops  ',
+      },
+      { requireDatabase: true },
+    );
+    expect(localConfig.MONGODB_URI).toBe('mongodb://localhost:27017/toggleops');
+
+    const atlasConfig = parseEnv(
+      {
+        MONGODB_URI:
+          'mongodb+srv://demo-user:demo-pass@cluster.example.mongodb.net/toggleops?retryWrites=true&w=majority',
+      },
+      { requireDatabase: true },
+    );
+    expect(atlasConfig.MONGODB_URI).toBe(
+      'mongodb+srv://demo-user:demo-pass@cluster.example.mongodb.net/toggleops?retryWrites=true&w=majority',
+    );
+  });
+
+  it('should require MONGODB_URI when requireDatabase is true', () => {
+    expect(() => parseEnv({}, { requireDatabase: true })).toThrow(/MONGODB_URI:/);
+    expect(() => parseEnv({ MONGODB_URI: '' }, { requireDatabase: true })).toThrow(
+      /MONGODB_URI is required/,
+    );
+    expect(() => parseEnv({ MONGODB_URI: '   ' }, { requireDatabase: true })).toThrow(
+      /MONGODB_URI is required/,
+    );
+  });
+
+  it('should reject invalid MONGODB_URI values without leaking credentials or URI', () => {
+    const invalidUris = [
+      'https://user:supersecret@example.com/db',
+      'mongodb://',
+      'mongodb+srv:///toggleops',
+      'mongodb://user:supersecret@cluster host/db',
+      'not-a-uri-supersecret',
+    ];
+
+    for (const uri of invalidUris) {
+      expect(() => parseEnv({ MONGODB_URI: uri }, { requireDatabase: true })).toThrow(
+        /MONGODB_URI must be a valid mongodb:\/\/ or mongodb\+srv:\/\/ connection URI/,
+      );
+      expect(() => parseEnv({ MONGODB_URI: uri }, { requireDatabase: true })).not.toThrow(
+        /supersecret/,
+      );
+    }
+  });
 });
