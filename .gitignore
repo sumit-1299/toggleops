@@ -48,3 +48,6 @@ temp/
 
 # Local database files
 data/db/
+
+# Local AI development tool data
+.code0/
