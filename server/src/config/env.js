@@ -3,6 +3,8 @@ import { z } from 'zod';
 const DEFAULT_PORT = 5000;
 const DEFAULT_NODE_ENV = 'development';
 const DEFAULT_CLIENT_URL = 'http://localhost:5173';
+const MONGO_URI_ERROR =
+  'MONGODB_URI must be a valid mongodb:// or mongodb+srv:// connection URI';
 
 const portSchema = z.preprocess(
   (value) => {
@@ -98,17 +100,60 @@ const clientUrlSchema = z
     return parsed.origin;
   });
 
-const envSchema = z.object({
-  PORT: portSchema,
-  NODE_ENV: nodeEnvSchema,
-  CLIENT_URL: clientUrlSchema,
-});
+export function isValidMongoUri(value) {
+  if (typeof value !== 'string') return false;
 
-export function parseEnv(rawEnv = process.env) {
-  const result = envSchema.safeParse({
+  const trimmed = value.trim();
+  if (trimmed === '' || /\s/.test(trimmed)) return false;
+
+  const match = /^mongodb(?:\+srv)?:\/\/([^/?#]+)/i.exec(trimmed);
+  if (!match) return false;
+
+  const authority = match[1];
+  const atIndex = authority.lastIndexOf('@');
+  const hostsPart = atIndex === -1 ? authority : authority.slice(atIndex + 1);
+
+  return hostsPart.trim() !== '';
+}
+
+const optionalMongoUriSchema = z.preprocess(
+  (value) => {
+    if (value === undefined) return undefined;
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed === '' ? undefined : trimmed;
+    }
+    return value;
+  },
+  z
+    .string(MONGO_URI_ERROR)
+    .refine(isValidMongoUri, { message: MONGO_URI_ERROR })
+    .optional(),
+);
+
+const requiredMongoUriSchema = z.preprocess(
+  (value) => (typeof value === 'string' ? value.trim() : value),
+  z
+    .string('MONGODB_URI is required')
+    .min(1, 'MONGODB_URI is required')
+    .refine(isValidMongoUri, { message: MONGO_URI_ERROR }),
+);
+
+function buildEnvSchema(requireDatabase) {
+  return z.object({
+    PORT: portSchema,
+    NODE_ENV: nodeEnvSchema,
+    CLIENT_URL: clientUrlSchema,
+    MONGODB_URI: requireDatabase ? requiredMongoUriSchema : optionalMongoUriSchema,
+  });
+}
+
+export function parseEnv(rawEnv = process.env, { requireDatabase = false } = {}) {
+  const result = buildEnvSchema(requireDatabase).safeParse({
     PORT: rawEnv.PORT,
     NODE_ENV: rawEnv.NODE_ENV,
     CLIENT_URL: rawEnv.CLIENT_URL,
+    MONGODB_URI: rawEnv.MONGODB_URI,
   });
 
   if (!result.success) {
@@ -119,7 +164,12 @@ export function parseEnv(rawEnv = process.env) {
     throw new Error(`Invalid environment configuration:\n${details}`);
   }
 
-  return Object.freeze(result.data);
+  const data = { ...result.data };
+  if (data.MONGODB_URI === undefined) {
+    delete data.MONGODB_URI;
+  }
+
+  return Object.freeze(data);
 }
 
 const env = parseEnv(process.env);
