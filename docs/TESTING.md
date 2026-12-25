@@ -24,6 +24,7 @@ Located under `server/tests/`:
 | `errorHandler.test.js` | 5 | Malformed JSON, oversized payload, `AppError`, sanitized 500 handling and `headersSent` delegation |
 | `auth.test.js` | 12 | `User` schema safety, registration validation, real bcrypt cost-12 hash verification, duplicate email, `11000` race condition and sanitized errors |
 | `authFlow.test.js` | 11 | HS256 JWT signing/verification, Supertest agent login → profile → logout flow, cookie attributes, `Secure` flag in production, generic 401 errors, expired/wrong-issuer/wrong-audience/wrong-alg JWTs, deleted user and origin checks |
+| `project.test.js` | 42 | `Project` schema and compound unique index, auth enforcement, owner isolation, CRUD create/list/get/update, name normalization, case-only rename, partial `$set` updates, concurrent disappearance (`404`), duplicate/11000 handling (`409`), cross-user rename collision (`404`), boundary validation (80/81, 500/501, non-string, `null`, whitespace), origin checks and sanitized errors |
 
 ## Running automated checks
 
@@ -36,11 +37,13 @@ npm run format:check
 npm test
 ```
 
-Latest automated run: `7` test files passed, `67` tests passed, `0` failed. Automated tests never connect to the live Atlas database.
+Latest automated run: `8` test files passed, `109` tests passed, `0` failed. Automated tests never connect to the live Atlas database.
 
-## Independently verified manual results
+## Developer-performed manual MongoDB Atlas verification
 
-Manual checks were performed separately against a live local server connected to MongoDB Atlas (credentials, cookies, JWTs and connection strings omitted):
+Manual checks were performed separately by the developer against a live local server connected to MongoDB Atlas (real database IDs, credentials, cookies, JWTs and connection strings omitted). Automated tests above mock Mongoose operations and are distinct from these live database checks.
+
+### Readiness and authentication
 
 | Check | Expected / Observed Result |
 | --- | --- |
@@ -52,6 +55,28 @@ Manual checks were performed separately against a live local server connected to
 | `POST /api/v1/auth/login` (incorrect password) | HTTP `401` |
 | `POST /api/v1/auth/logout` (authenticated request) | HTTP `200` |
 | `GET /api/v1/auth/me` (request after cookie logout) | HTTP `401` |
+
+### Project management
+
+| Check | Expected / Observed Result |
+| --- | --- |
+| Authenticated project creation | Succeeded (HTTP `201`) |
+| Same-owner duplicate project name | Rejected with HTTP `409` |
+| Identical project names across different owners | Permitted |
+| Owner-scoped project listing | Returned only the authenticated owner's projects |
+| Unauthenticated project access | Returned HTTP `401` |
+| Cross-user reads and updates | Returned HTTP `404` |
+| Description-only `PATCH` | Preserved existing project name |
+| Rename `PATCH` | Preserved existing description |
+| Client-supplied `ownerId` and `createdAt` | Rejected (HTTP `400`) |
+| Invalid ObjectId path parameter | Rejected (HTTP `400`) |
+| Empty `PATCH` request body | Rejected (HTTP `400`) |
+| Updated project persistence and timestamps | Persisted update; `createdAt` preserved and `updatedAt` advanced |
+| Two concurrent identical creation requests | Returned HTTP `201` and HTTP `409`, with one resulting project persisted |
+| Second user's independent project isolation | Remained unchanged |
+| MongoDB Atlas index `ownerId_1_normalizedName_1` | Confirmed `UNIQUE`, `COMPOUND` and `READY` |
+
+*(Note: The concurrent live creation check confirmed one `201`, one `409` and a single stored document, without proving whether the `409` originated from the pre-check query or the MongoDB `11000` duplicate-key handler.)*
 
 ## Regression history
 

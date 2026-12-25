@@ -34,6 +34,10 @@ All endpoints are served under `/api/v1`. Request and response bodies use JSON (
 | `POST` | `/api/v1/auth/login` | Public | Authenticate and set HttpOnly JWT cookie |
 | `GET` | `/api/v1/auth/me` | Required (`toggleops_auth` cookie) | Retrieve the authenticated user's profile |
 | `POST` | `/api/v1/auth/logout` | Public (clears cookie) | Clear the authentication cookie |
+| `POST` | `/api/v1/projects` | Required (`toggleops_auth` cookie) | Create a project owned by the authenticated user |
+| `GET` | `/api/v1/projects` | Required (`toggleops_auth` cookie) | List projects owned by the authenticated user |
+| `GET` | `/api/v1/projects/:id` | Required (`toggleops_auth` cookie) | Retrieve an owned project by ID |
+| `PATCH` | `/api/v1/projects/:id` | Required (`toggleops_auth` cookie) | Partially update an owned project's name or description |
 
 ---
 
@@ -245,3 +249,195 @@ Strict Zod validation (`z.strictObject`): unexpected fields are rejected.
 
 - `403 FORBIDDEN_ORIGIN`: disallowed browser origin on a state-changing request.
 - `500 INTERNAL_SERVER_ERROR`: unexpected server failure.
+
+---
+
+## Project management endpoints
+
+All project endpoints require authentication via the `toggleops_auth` cookie (`401 UNAUTHORIZED` otherwise). `ownerId` is derived exclusively from the authenticated user and enforced on every database query; nonexistent projects and projects owned by another user both return `404 PROJECT_NOT_FOUND`.
+
+Project names preserve their trimmed display casing in `name`. The server derives `normalizedName` using `trim().toLowerCase()` on creation and rename and enforces uniqueness per owner via a compound unique index on `(ownerId, normalizedName)`. Identical project names are permitted across different owners. Internal fields (`normalizedName`, `__v`) are omitted from API responses.
+
+### Project object
+
+```json
+{
+  "id": "607f1f77bcf86cd7994390aa",
+  "name": "SkillSwap API",
+  "description": "Feature flags for SkillSwap",
+  "ownerId": "507f1f77bcf86cd799439011",
+  "createdAt": "2026-12-25T12:00:00.000Z",
+  "updatedAt": "2026-12-25T12:05:00.000Z"
+}
+```
+
+---
+
+## `POST /api/v1/projects`
+
+- **Purpose:** Creates a new project owned by the authenticated user.
+- **Authentication:** Required (`toggleops_auth` cookie).
+
+### Request body
+
+```json
+{
+  "name": "SkillSwap API",
+  "description": "Feature flags for SkillSwap"
+}
+```
+
+### Validation rules
+
+Strict Zod validation (`z.strictObject`): unexpected fields and client-supplied `ownerId`, `normalizedName`, `createdAt` or `updatedAt` are rejected.
+
+- `name`: required string, trimmed (display casing preserved), 1–80 characters; empty and whitespace-only names are rejected.
+- `description`: optional string, trimmed, maximum 500 characters (defaults to `""`).
+
+### Example success response (`201 Created`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "project": {
+      "id": "607f1f77bcf86cd7994390aa",
+      "name": "SkillSwap API",
+      "description": "Feature flags for SkillSwap",
+      "ownerId": "507f1f77bcf86cd799439011",
+      "createdAt": "2026-12-25T12:00:00.000Z",
+      "updatedAt": "2026-12-25T12:00:00.000Z"
+    }
+  }
+}
+```
+
+### Possible error responses
+
+- `400 VALIDATION_ERROR`: missing/empty/whitespace-only/invalid/oversized fields or unexpected/protected fields.
+- `400 INVALID_JSON`: malformed JSON request body.
+- `401 UNAUTHORIZED`: missing, invalid or expired authentication cookie.
+- `403 FORBIDDEN_ORIGIN`: disallowed browser origin on a state-changing request.
+- `409 PROJECT_NAME_ALREADY_EXISTS`: authenticated owner already has a project with the same normalized name (including concurrent duplicate-key errors).
+- `413 PAYLOAD_TOO_LARGE`: request body exceeds `100kb`.
+- `500 INTERNAL_SERVER_ERROR`: unexpected database or server failure.
+
+---
+
+## `GET /api/v1/projects`
+
+- **Purpose:** Lists all projects owned by the authenticated user, sorted newest first (`createdAt` descending).
+- **Authentication:** Required (`toggleops_auth` cookie).
+
+### Example success response (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "projects": [
+      {
+        "id": "607f1f77bcf86cd7994390aa",
+        "name": "SkillSwap API",
+        "description": "Feature flags for SkillSwap",
+        "ownerId": "507f1f77bcf86cd799439011",
+        "createdAt": "2026-12-25T12:00:00.000Z",
+        "updatedAt": "2026-12-25T12:05:00.000Z"
+      }
+    ]
+  }
+}
+```
+
+### Possible error responses
+
+- `401 UNAUTHORIZED`: missing, invalid or expired authentication cookie.
+- `500 INTERNAL_SERVER_ERROR`: unexpected database or server failure.
+
+---
+
+## `GET /api/v1/projects/:id`
+
+- **Purpose:** Retrieves a single project owned by the authenticated user.
+- **Authentication:** Required (`toggleops_auth` cookie).
+- **Path parameter:** `:id` must be a valid 24-character hexadecimal MongoDB ObjectId.
+
+### Example success response (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "project": {
+      "id": "607f1f77bcf86cd7994390aa",
+      "name": "SkillSwap API",
+      "description": "Feature flags for SkillSwap",
+      "ownerId": "507f1f77bcf86cd799439011",
+      "createdAt": "2026-12-25T12:00:00.000Z",
+      "updatedAt": "2026-12-25T12:05:00.000Z"
+    }
+  }
+}
+```
+
+### Possible error responses
+
+- `400 VALIDATION_ERROR`: malformed project ID (validated before querying MongoDB).
+- `401 UNAUTHORIZED`: missing, invalid or expired authentication cookie.
+- `404 PROJECT_NOT_FOUND`: project does not exist or belongs to another user.
+- `500 INTERNAL_SERVER_ERROR`: unexpected database or server failure.
+
+---
+
+## `PATCH /api/v1/projects/:id`
+
+- **Purpose:** Partially updates an owned project's `name` and/or `description`. Unspecified fields are preserved via a targeted `$set` update.
+- **Authentication:** Required (`toggleops_auth` cookie).
+- **Path parameter:** `:id` must be a valid 24-character hexadecimal MongoDB ObjectId.
+
+### Request body
+
+```json
+{
+  "name": "SkillSwap Core",
+  "description": "Updated project description"
+}
+```
+
+### Validation and update rules
+
+- Strict Zod validation (`z.strictObject`): only `name` and `description` are accepted; client-supplied `ownerId`, `normalizedName`, `createdAt`, `updatedAt` and unexpected fields are rejected.
+- At least one of `name` or `description` must be provided (empty `{}` bodies are rejected).
+- `name` (optional): trimmed string, 1–80 characters. Updating `name` recomputes `normalizedName` server-side; case-only renames of the same project are allowed.
+- `description` (optional): trimmed string, maximum 500 characters; an empty string (`""`) clears the description. Description-only updates skip the duplicate-name lookup.
+- Ownership (`_id` and `ownerId`) is verified before duplicate-name checks so inaccessible or nonexistent projects always return `404 PROJECT_NOT_FOUND`.
+- Server timestamps preserve `createdAt` and advance `updatedAt`.
+
+### Example success response (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "project": {
+      "id": "607f1f77bcf86cd7994390aa",
+      "name": "SkillSwap Core",
+      "description": "Updated project description",
+      "ownerId": "507f1f77bcf86cd799439011",
+      "createdAt": "2026-12-25T12:00:00.000Z",
+      "updatedAt": "2026-12-25T12:10:00.000Z"
+    }
+  }
+}
+```
+
+### Possible error responses
+
+- `400 VALIDATION_ERROR`: malformed project ID, empty update body, invalid/oversized/whitespace-only fields, or unexpected/protected fields.
+- `400 INVALID_JSON`: malformed JSON request body.
+- `401 UNAUTHORIZED`: missing, invalid or expired authentication cookie.
+- `403 FORBIDDEN_ORIGIN`: disallowed browser origin on a state-changing request.
+- `404 PROJECT_NOT_FOUND`: project does not exist, belongs to another user, or disappears before update completes.
+- `409 PROJECT_NAME_ALREADY_EXISTS`: renamed project collides with another project owned by the same user (including concurrent duplicate-key errors).
+- `413 PAYLOAD_TOO_LARGE`: request body exceeds `100kb`.
+- `500 INTERNAL_SERVER_ERROR`: unexpected database or server failure.
