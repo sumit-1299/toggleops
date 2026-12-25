@@ -12,9 +12,14 @@ Phase 4 backend • Current MVP constraints
 
 ## Testing and integration coverage
 
-- **Mocked database in automated tests:** All 67 automated tests mock Mongoose operations (`User` model and connection methods). Live MongoDB Atlas connectivity, unique index enforcement and auth flows are verified manually rather than in automated CI runs.
+- **Mocked database in automated tests:** All 109 automated tests mock Mongoose operations (`User` and `Project` models and connection methods). Live MongoDB Atlas connectivity, unique index enforcement, auth and project flows are verified manually rather than in automated CI runs.
+- **Unisolated concurrency rejection source:** Live verification of two concurrent identical project creations confirmed one `201`, one `409` and one persisted document, but did not distinguish whether the `409` came from the pre-check query or the MongoDB `11000` duplicate-key handler.
 - **Browser-based auth integration pending:** End-to-end authentication flows have not yet been integrated or tested from the React frontend (`client/`).
 - **Entrypoint bootstrap not unit-tested:** `server/tests/server.test.js` exercises `createServerLifecycle`, while the `isEntrypoint` dynamic-import block in `server/src/server.js` runs only when `node src/server.js` starts directly.
+
+## Deferred MVP scope
+
+- **Unimplemented planned capabilities:** Project deletion, project list pagination, feature flags/settings and audit logs are intentionally deferred to upcoming development phases rather than missing behaviour in the current module.
 
 ## Operational notes
 

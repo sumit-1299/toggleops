@@ -9,7 +9,7 @@ Each document has an ObjectId primary key. References below are ObjectIds. Times
 | Collection | Main fields | Indexes |
 | --- | --- | --- |
 | users | name, normalized email, passwordHash, createdAt | unique email |
-| projects | ownerId, name, normalizedName, description, createdAt | unique (ownerId, normalizedName) |
+| projects | ownerId, name, normalizedName, description, createdAt, updatedAt | unique (ownerId, normalizedName) |
 | settings | projectId, key, kind, type, description, values, updatedAt | unique (projectId, key) |
 | auditlogs | projectId, actorId, key, action, environments, before, after, createdAt | (projectId, createdAt descending) |
 
