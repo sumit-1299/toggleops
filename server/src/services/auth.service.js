@@ -1,11 +1,12 @@
 import bcrypt from 'bcrypt';
+import mongoose from 'mongoose';
 
 import User from '../models/User.js';
 import AppError from '../utils/AppError.js';
 
 export const BCRYPT_SALT_ROUNDS = 12;
 
-function toPublicUser(user) {
+export function toPublicUser(user) {
   return {
     id: String(user._id),
     name: user.name,
@@ -52,4 +53,32 @@ export async function registerUser({ name, email, password }) {
 
     throw error;
   }
+}
+
+export async function loginUser({ email, password }) {
+  const normalizedEmail = email.trim().toLowerCase();
+
+  const user = await User.findOne({ email: normalizedEmail }).select('+passwordHash');
+
+  if (!user) {
+    throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
+  }
+
+  const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
+
+  if (!isPasswordValid) {
+    throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
+  }
+
+  return toPublicUser(user);
+}
+
+export async function getUserById(userId) {
+  if (!mongoose.isValidObjectId(userId)) {
+    return null;
+  }
+
+  const user = await User.findById(userId).select('_id name email createdAt').lean();
+
+  return user ? toPublicUser(user) : null;
 }
