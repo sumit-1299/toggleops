@@ -18,3 +18,4 @@ export { Skeleton } from './Skeleton.jsx';
 export { EmptyState } from './EmptyState.jsx';
 export { ErrorState } from './ErrorState.jsx';
 export { ThemeToggle } from './ThemeToggle.jsx';
+export { Dialog } from './Dialog.jsx';
