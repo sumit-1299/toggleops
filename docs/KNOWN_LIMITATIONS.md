@@ -13,7 +13,6 @@ Phase 4 backend • Current MVP constraints
 ## Testing and integration coverage
 
 - **Mocked database in automated tests:** All 279 automated tests mock Mongoose operations (`User`, `Project`, `Setting`, `AuditLog` models, transaction sessions and connection methods). Live MongoDB Atlas checks and standalone verification scripts are run manually rather than in automated CI.
-- **Read API live script not yet executed:** `server/scripts/verify-read-apis-live.js` has passed syntax checks only and has not yet been executed against a live backend and MongoDB instance.
 - **Simulated vs. infrastructure transaction failures:** `server/scripts/verify-transaction-rollback.js` simulates an application-level `AuditLog.create` failure inside a real transaction. It does not simulate a MongoDB server crash, network partition or genuine transient driver retry.
 - **Unisolated concurrency rejection source:** Live concurrent duplicate creation checks confirmed one `201`, one `409` and one persisted document, without isolating whether the `409` came from the pre-check query or the MongoDB `11000` duplicate-key handler.
 - **Browser-based integration pending:** End-to-end authentication, project management, settings, history, dashboard and consumer playground workflows (including polling, in-memory caching, outage fallback and browser checks) have not yet been integrated or tested from the React frontend (`client/`).

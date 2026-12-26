@@ -97,6 +97,20 @@ Manual checks and standalone verification scripts were performed separately by t
 | Search and filtering (manual requests) | Verified through `12` manual requests across search, kind, environment and state filters |
 | MongoDB Atlas database indexes | Confirmed `settings` unique compound index `(projectId, key)` and `auditlogs` index `(projectId, createdAt descending)` |
 
+### Audit history, dashboard and consumer configuration
+
+| Check | Expected / Observed Result |
+| --- | --- |
+| Live integration script (`verify-read-apis-live.js`) | `11` checks passed, `0` failed; exit code `0`; `0` cleanup failures |
+| Authentication and ownership isolation | Unauthenticated requests returned HTTP `401`; cross-user access returned HTTP `404` across history, dashboard and config |
+| Invalid query rejection | Missing/invalid/repeated/unexpected query parameters returned HTTP `400` |
+| Empty project responses | Returned zero counts, empty `recentChanges`, empty history (`totalPages: 0`) and empty `{ flags: {}, settings: {} }` |
+| Dashboard counts and boolean config exclusion | Matched actual settings across environments; boolean configurations excluded from flag counts |
+| Consumer environment isolation and type preservation | Returned only requested environment values with JSON types and `false`, `0`, `""` preserved |
+| Cache-control headers | Verified `Cache-Control` `no-store` headers on consumer configuration responses |
+| Audit ordering, pagination and snapshot accuracy | Confirmed newest-first ordering, deterministic pagination, sanitized actor fields and `before`/`after` snapshots |
+| Deleted setting history retention | Deleted setting removed from config/dashboard while retaining its `deleted` audit snapshot (`after: null`) |
+
 ### Isolated transaction rollback verification
 
 | Check | Expected / Observed Result |
@@ -122,7 +136,7 @@ node scripts/verify-settings-live.js
 
    - Creates two temporary test users, two temporary projects and two temporary flags. Deletes only the temporary settings created during the run; the generated test users, projects and audit log entries remain in the development database for inspection.
 
-2. **Read APIs live verification** (requires the backend running on `http://localhost:5000` with a connected database; Node.js built-ins only; does not read `.env` or connect to MongoDB directly; **not yet executed against a live server**):
+2. **Read APIs live verification** (requires the backend running on `http://localhost:5000` with a connected database; Node.js built-ins only; does not read `.env` or connect to MongoDB directly):
 
 ```bash
 cd server
