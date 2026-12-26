@@ -109,9 +109,8 @@ describe('Authentication pages and routing flows', () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(unauthorizedResponse())
-      .mockResolvedValueOnce(
-        jsonResponse({ success: true, data: { user: SAMPLE_USER } }),
-      );
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: { user: SAMPLE_USER } }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: { projects: [] } }));
 
     const { router } = renderApp(['/login']);
     await screen.findByRole('heading', { name: 'Welcome back' });
@@ -291,9 +290,14 @@ describe('Authentication pages and routing flows', () => {
   });
 
   it('restores active session and redirects /login and /register to /dashboard', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
-      Promise.resolve(jsonResponse({ success: true, data: { user: SAMPLE_USER } })),
-    );
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+      if (String(url).includes('/projects')) {
+        return Promise.resolve(jsonResponse({ success: true, data: { projects: [] } }));
+      }
+      return Promise.resolve(
+        jsonResponse({ success: true, data: { user: SAMPLE_USER } }),
+      );
+    });
 
     const loginVisit = renderApp(['/login']);
     expect(
@@ -331,6 +335,7 @@ describe('Authentication pages and routing flows', () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(jsonResponse({ success: true, data: { user: SAMPLE_USER } }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: { projects: [] } }))
       .mockResolvedValueOnce(
         jsonResponse({ success: true, data: { message: 'Logged out successfully' } }),
       );
@@ -346,7 +351,7 @@ describe('Authentication pages and routing flows', () => {
     expect(router.state.location.pathname).toBe('/login');
     expect(queryClient.getQueryData(['projects'])).toBeUndefined();
 
-    const logoutCall = getRequestInfo(fetchSpy, 1);
+    const logoutCall = getRequestInfo(fetchSpy, 2);
     expect(logoutCall.url).toContain('/auth/logout');
     expect(logoutCall.method).toBe('POST');
     expect(logoutCall.credentials).toBe('include');

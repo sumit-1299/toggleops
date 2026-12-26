@@ -3,6 +3,7 @@ import { createBrowserRouter } from 'react-router-dom';
 import { LoginPage } from '../pages/LoginPage.jsx';
 import { RegisterPage } from '../pages/RegisterPage.jsx';
 import { DashboardPage } from '../pages/DashboardPage.jsx';
+import { ProjectOverviewPage } from '../pages/ProjectOverviewPage.jsx';
 import { NotFoundPage } from '../pages/NotFoundPage.jsx';
 import { RouteFallback } from '../components/layout/RouteFallback.jsx';
 import { ProtectedRoute } from '../features/auth/components/ProtectedRoute.jsx';
@@ -34,6 +35,10 @@ export function buildAppRoutes() {
         {
           path: '/dashboard',
           element: <DashboardPage />,
+        },
+        {
+          path: '/projects/:projectId/overview',
+          element: <ProjectOverviewPage />,
         },
       ],
     },
