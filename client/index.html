@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="ToggleOps is a centralized feature flag and runtime configuration management platform across development, staging, and production environments."
+    />
+    <meta name="theme-color" content="#09090B" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>ToggleOps — Feature Flags &amp; Configuration</title>
+    <script>
+      (function () {
+        var STORAGE_KEY = 'toggleops-theme';
+        var theme = 'dark';
+        try {
+          var stored = window.localStorage.getItem(STORAGE_KEY);
+          if (stored === 'light' || stored === 'dark') {
+            theme = stored;
+          }
+        } catch (e) {
+          // Storage unavailable; keep default dark theme.
+        }
+        var root = document.documentElement;
+        root.classList.remove('light', 'dark');
+        root.classList.add(theme);
+        root.dataset.theme = theme;
+        root.style.colorScheme = theme;
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
