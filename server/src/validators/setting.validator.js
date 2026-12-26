@@ -25,7 +25,7 @@ const descriptionSchema = z
   .trim()
   .max(500, 'Description must not exceed 500 characters');
 
-const environmentSchema = z.enum(
+export const environmentSchema = z.enum(
   ENVIRONMENTS,
   'Environment must be development, staging or production',
 );

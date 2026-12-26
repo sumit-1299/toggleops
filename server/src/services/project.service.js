@@ -21,6 +21,22 @@ export function toPublicProject(project) {
   };
 }
 
+export async function verifyProjectOwnership(ownerId, projectId, session = null) {
+  const query = Project.findOne({ _id: projectId, ownerId }).select('_id');
+
+  if (session) {
+    query.session(session);
+  }
+
+  const project = await query.lean();
+
+  if (!project) {
+    throw new AppError(NOT_FOUND_MESSAGE, 404, 'PROJECT_NOT_FOUND');
+  }
+
+  return project;
+}
+
 export async function createProject(ownerId, { name, description = '' }) {
   const trimmedName = name.trim();
   const normalizedName = trimmedName.toLowerCase();

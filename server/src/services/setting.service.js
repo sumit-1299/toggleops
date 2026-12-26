@@ -1,6 +1,5 @@
 import mongoose from 'mongoose';
 
-import Project from '../models/Project.js';
 import Setting, { ENVIRONMENTS } from '../models/Setting.js';
 import AuditLog from '../models/AuditLog.js';
 import {
@@ -14,13 +13,13 @@ import {
   validateUpdateSettingValueInput,
   validateValueForType,
 } from '../validators/setting.validator.js';
+import { verifyProjectOwnership } from './project.service.js';
 import AppError from '../utils/AppError.js';
 
-const PROJECT_NOT_FOUND_MESSAGE = 'Project not found';
 const SETTING_NOT_FOUND_MESSAGE = 'Setting not found';
 const DUPLICATE_KEY_MESSAGE = 'A setting with this key already exists in this project';
 
-const ENVIRONMENT_UPDATE_PATHS = Object.freeze(
+export const ENVIRONMENT_UPDATE_PATHS = Object.freeze(
   Object.assign(Object.create(null), {
     development: 'values.development',
     staging: 'values.staging',
@@ -62,22 +61,6 @@ export function toSettingSnapshot(setting) {
       production: setting.values.production,
     },
   };
-}
-
-async function verifyProjectOwnership(ownerId, projectId, session = null) {
-  const query = Project.findOne({ _id: projectId, ownerId }).select('_id');
-
-  if (session) {
-    query.session(session);
-  }
-
-  const project = await query.lean();
-
-  if (!project) {
-    throw new AppError(PROJECT_NOT_FOUND_MESSAGE, 404, 'PROJECT_NOT_FOUND');
-  }
-
-  return project;
 }
 
 async function runInTransaction(work) {
