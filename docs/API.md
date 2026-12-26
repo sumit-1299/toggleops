@@ -38,6 +38,12 @@ All endpoints are served under `/api/v1`. Request and response bodies use JSON (
 | `GET` | `/api/v1/projects` | Required (`toggleops_auth` cookie) | List projects owned by the authenticated user |
 | `GET` | `/api/v1/projects/:id` | Required (`toggleops_auth` cookie) | Retrieve an owned project by ID |
 | `PATCH` | `/api/v1/projects/:id` | Required (`toggleops_auth` cookie) | Partially update an owned project's name or description |
+| `POST` | `/api/v1/projects/:projectId/settings` | Required (`toggleops_auth` cookie) | Create a feature flag or typed configuration setting |
+| `GET` | `/api/v1/projects/:projectId/settings` | Required (`toggleops_auth` cookie) | List, search and filter settings for an owned project |
+| `GET` | `/api/v1/projects/:projectId/settings/:key` | Required (`toggleops_auth` cookie) | Retrieve a setting with all three environment values |
+| `PATCH` | `/api/v1/projects/:projectId/settings/:key/value` | Required (`toggleops_auth` cookie) | Update one environment's value |
+| `PATCH` | `/api/v1/projects/:projectId/settings/:key/description` | Required (`toggleops_auth` cookie) | Update or clear a setting's description |
+| `DELETE` | `/api/v1/projects/:projectId/settings/:key` | Required (`toggleops_auth` cookie) | Hard-delete a setting across all environments |
 
 ---
 
@@ -441,3 +447,390 @@ Strict Zod validation (`z.strictObject`): unexpected fields and client-supplied 
 - `409 PROJECT_NAME_ALREADY_EXISTS`: renamed project collides with another project owned by the same user (including concurrent duplicate-key errors).
 - `413 PAYLOAD_TOO_LARGE`: request body exceeds `100kb`.
 - `500 INTERNAL_SERVER_ERROR`: unexpected database or server failure.
+
+---
+
+## Settings and feature flag endpoints
+
+All settings endpoints require authentication via the `toggleops_auth` cookie (`401 UNAUTHORIZED` otherwise) and inherit authentication and `:projectId` from the project router in a single authentication pass. `actorId` is derived exclusively from the authenticated user, and every operation verifies project ownership before accessing settings (`404 PROJECT_NOT_FOUND` for nonexistent or inaccessible projects).
+
+Production safeguards enforce a literal boolean `confirmProduction: true` on:
+
+- Creating any setting (`feature_flag` or `configuration`), because creation introduces a `production` key
+- Updating `environment: "production"` via `PATCH .../value`
+- Deleting a setting via `DELETE` (removes the key across all three environments)
+
+`development`/`staging` value updates and description-only updates do not require `confirmProduction`. `confirmProduction` is never persisted in `settings` or `auditlogs`, and never bypasses ownership checks.
+
+All setting mutations and their corresponding `auditlogs` entries execute inside the same MongoDB transaction.
+
+### Setting object
+
+```json
+{
+  "id": "707f1f77bcf86cd7994390cc",
+  "projectId": "607f1f77bcf86cd7994390aa",
+  "key": "dark_mode",
+  "kind": "feature_flag",
+  "type": "boolean",
+  "description": "Enable dark theme",
+  "values": {
+    "development": false,
+    "staging": true,
+    "production": false
+  },
+  "createdAt": "2026-12-25T12:00:00.000Z",
+  "updatedAt": "2026-12-25T12:05:00.000Z"
+}
+```
+
+---
+
+## `POST /api/v1/projects/:projectId/settings`
+
+- **Purpose:** Creates either a `feature_flag` (always initialized to `false` across all environments) or a typed `configuration` setting (`string`, finite `number` or `boolean` with explicit initial values for all environments).
+- **Authentication:** Required (`toggleops_auth` cookie).
+- **Path parameter:** `:projectId` must be a valid 24-character hexadecimal MongoDB ObjectId.
+
+### Request body — feature flag
+
+```json
+{
+  "key": "dark_mode",
+  "kind": "feature_flag",
+  "description": "Enable dark theme",
+  "confirmProduction": true
+}
+```
+
+### Request body — configuration
+
+```json
+{
+  "key": "welcome_message",
+  "kind": "configuration",
+  "type": "string",
+  "description": "Homepage welcome message",
+  "values": {
+    "development": "Hello Development",
+    "staging": "Hello Staging",
+    "production": "Welcome"
+  },
+  "confirmProduction": true
+}
+```
+
+### Validation rules
+
+Strict discriminated Zod validation based on `kind` (`z.strictObject` on both variants): unexpected fields, client-supplied `actorId`, `ownerId`, `createdAt`, `updatedAt`, and initial `values`/`type` on `feature_flag` requests are rejected.
+
+- `key`: required string matching `^[a-z][a-z0-9_]{0,63}$`.
+- `kind`: required literal `"feature_flag"` or `"configuration"`.
+- `description`: optional trimmed string, maximum 500 characters (defaults to `""`).
+- `type` (`configuration` only): `"string"`, `"number"` or `"boolean"`.
+- `values` (`configuration` only): strict object with explicit `development`, `staging` and `production` values matching `type` as actual JSON types (no coercion; finite numbers only; preserves `false`, `0` and `""`).
+- `confirmProduction`: required literal boolean `true`.
+
+### Example success response (`201 Created`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "setting": {
+      "id": "707f1f77bcf86cd7994390cc",
+      "projectId": "607f1f77bcf86cd7994390aa",
+      "key": "dark_mode",
+      "kind": "feature_flag",
+      "type": "boolean",
+      "description": "Enable dark theme",
+      "values": {
+        "development": false,
+        "staging": false,
+        "production": false
+      },
+      "createdAt": "2026-12-25T12:00:00.000Z",
+      "updatedAt": "2026-12-25T12:00:00.000Z"
+    }
+  }
+}
+```
+
+### Possible error responses
+
+- `400 VALIDATION_ERROR`: invalid `projectId`, invalid `key`/`kind`/`type`, mismatched JSON types, missing environment value, missing/invalid `confirmProduction`, or unexpected/protected fields.
+- `400 INVALID_JSON`: malformed JSON request body.
+- `401 UNAUTHORIZED`: missing, invalid or expired authentication cookie.
+- `403 FORBIDDEN_ORIGIN`: disallowed browser origin on a state-changing request.
+- `404 PROJECT_NOT_FOUND`: project does not exist or belongs to another user.
+- `409 SETTING_KEY_ALREADY_EXISTS`: key already exists within this project across either kind (including concurrent duplicate-key errors).
+- `413 PAYLOAD_TOO_LARGE`: request body exceeds `100kb`.
+- `500 INTERNAL_SERVER_ERROR`: unexpected database or transaction failure.
+
+---
+
+## `GET /api/v1/projects/:projectId/settings`
+
+- **Purpose:** Lists all settings for an owned project, sorted ascending by `key`, with optional server-side search and filtering combined using AND semantics. Always returns the full management objects (all three environment values) or an empty array when no records match.
+- **Authentication:** Required (`toggleops_auth` cookie).
+- **Path parameter:** `:projectId` must be a valid 24-character hexadecimal MongoDB ObjectId.
+
+### Optional query parameters
+
+Strict Zod query validation rejects unknown parameters, `projectId`/`ownerId` override attempts, nested operator keys (e.g., `search[$ne]`) and repeated array parameters.
+
+| Parameter | Allowed values | Rules |
+| --- | --- | --- |
+| `search` | String (trimmed, max 64 chars) | Case-insensitive literal substring match on `key`; regex metacharacters are escaped; empty/whitespace-only ignored |
+| `kind` | `feature_flag`, `configuration` | Filters by setting kind |
+| `environment` | `development`, `staging`, `production` | Required when `state` is set; alone, preserves full management response |
+| `state` | `enabled`, `disabled` | Feature flags only (`true`/`false` on selected environment); automatically restricts `kind` to `feature_flag` (excludes boolean configurations); rejected with `kind=configuration` |
+
+### Example requests
+
+```text
+GET /api/v1/projects/:projectId/settings
+GET /api/v1/projects/:projectId/settings?search=dark&kind=feature_flag
+GET /api/v1/projects/:projectId/settings?environment=staging&state=enabled
+GET /api/v1/projects/:projectId/settings?environment=production&state=disabled
+GET /api/v1/projects/:projectId/settings?search=dark&environment=staging&state=enabled
+```
+
+### Example success response (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "settings": [
+      {
+        "id": "707f1f77bcf86cd7994390cc",
+        "projectId": "607f1f77bcf86cd7994390aa",
+        "key": "dark_mode",
+        "kind": "feature_flag",
+        "type": "boolean",
+        "description": "Enable dark theme",
+        "values": {
+          "development": false,
+          "staging": true,
+          "production": false
+        },
+        "createdAt": "2026-12-25T12:00:00.000Z",
+        "updatedAt": "2026-12-25T12:05:00.000Z"
+      }
+    ]
+  }
+}
+```
+
+### Possible error responses
+
+- `400 VALIDATION_ERROR`: invalid `projectId`, unsupported filter values, `state` without `environment`, `kind=configuration` with `state`, unknown/repeated/nested parameters, or `search` over 64 characters.
+- `401 UNAUTHORIZED`: missing, invalid or expired authentication cookie.
+- `404 PROJECT_NOT_FOUND`: project does not exist or belongs to another user.
+- `500 INTERNAL_SERVER_ERROR`: unexpected database or server failure.
+
+---
+
+## `GET /api/v1/projects/:projectId/settings/:key`
+
+- **Purpose:** Retrieves a single setting containing all three environment values.
+- **Authentication:** Required (`toggleops_auth` cookie).
+- **Path parameters:** valid 24-character hex `:projectId` and valid `:key`.
+
+### Example success response (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "setting": {
+      "id": "707f1f77bcf86cd7994390cc",
+      "projectId": "607f1f77bcf86cd7994390aa",
+      "key": "dark_mode",
+      "kind": "feature_flag",
+      "type": "boolean",
+      "description": "Enable dark theme",
+      "values": {
+        "development": false,
+        "staging": true,
+        "production": false
+      },
+      "createdAt": "2026-12-25T12:00:00.000Z",
+      "updatedAt": "2026-12-25T12:05:00.000Z"
+    }
+  }
+}
+```
+
+### Possible error responses
+
+- `400 VALIDATION_ERROR`: invalid `projectId` or `key`.
+- `401 UNAUTHORIZED`: missing, invalid or expired authentication cookie.
+- `404 PROJECT_NOT_FOUND`: project does not exist or belongs to another user.
+- `404 SETTING_NOT_FOUND`: setting key does not exist in the project.
+- `500 INTERNAL_SERVER_ERROR`: unexpected database or server failure.
+
+---
+
+## `PATCH /api/v1/projects/:projectId/settings/:key/value`
+
+- **Purpose:** Updates a single environment value using a targeted `$set: { "values.<environment>": value }` update while preserving sibling environments. Unchanged writes are skipped (no DB write, no `updatedAt` change, no audit event) and still return HTTP `200`.
+- **Authentication:** Required (`toggleops_auth` cookie).
+
+### Request body examples
+
+```json
+// Staging or development
+{
+  "environment": "staging",
+  "value": true
+}
+
+// Production (confirmProduction required)
+{
+  "environment": "production",
+  "value": true,
+  "confirmProduction": true
+}
+```
+
+### Validation rules
+
+- Strict Zod validation (`z.strictObject`): rejects immutable fields (`projectId`, `key`, `kind`, `type`), ownership/actor/timestamp fields and unexpected fields.
+- `environment`: `"development"`, `"staging"` or `"production"`.
+- `value`: actual JSON `boolean`, `string` or finite `number` matching the setting's declared `type` (preserves `false`, `0` and `""`).
+- `confirmProduction`: required literal boolean `true` when `environment === "production"`.
+
+### Example success response (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "setting": {
+      "id": "707f1f77bcf86cd7994390cc",
+      "projectId": "607f1f77bcf86cd7994390aa",
+      "key": "dark_mode",
+      "kind": "feature_flag",
+      "type": "boolean",
+      "description": "Enable dark theme",
+      "values": {
+        "development": false,
+        "staging": true,
+        "production": false
+      },
+      "createdAt": "2026-12-25T12:00:00.000Z",
+      "updatedAt": "2026-12-25T12:05:00.000Z"
+    }
+  }
+}
+```
+
+### Possible error responses
+
+- `400 VALIDATION_ERROR`: invalid `projectId`/`key`/`environment`, mismatched JSON type, missing/invalid `confirmProduction` for production, or unexpected/immutable fields.
+- `400 INVALID_JSON`: malformed JSON request body.
+- `401 UNAUTHORIZED`: missing, invalid or expired authentication cookie.
+- `403 FORBIDDEN_ORIGIN`: disallowed browser origin on a state-changing request.
+- `404 PROJECT_NOT_FOUND`: project does not exist or belongs to another user.
+- `404 SETTING_NOT_FOUND`: setting does not exist in the project.
+- `413 PAYLOAD_TOO_LARGE`: request body exceeds `100kb`.
+- `500 INTERNAL_SERVER_ERROR`: unexpected database or transaction failure.
+
+---
+
+## `PATCH /api/v1/projects/:projectId/settings/:key/description`
+
+- **Purpose:** Updates or clears (`""`) a setting's description without modifying environment values or requiring `confirmProduction`. Unchanged descriptions are skipped (no DB write, no `updatedAt` change, no audit event) and return HTTP `200`. Changed descriptions record an audit event with `environments: []`.
+- **Authentication:** Required (`toggleops_auth` cookie).
+
+### Request body
+
+```json
+{
+  "description": "Enable the redesigned dark theme"
+}
+```
+
+### Validation rules
+
+- Strict Zod validation (`z.strictObject`): only `description` is accepted; immutable, ownership, timestamp and unexpected fields are rejected.
+- `description`: required string, trimmed, maximum 500 characters (`""` clears the description).
+
+### Example success response (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "setting": {
+      "id": "707f1f77bcf86cd7994390cc",
+      "projectId": "607f1f77bcf86cd7994390aa",
+      "key": "dark_mode",
+      "kind": "feature_flag",
+      "type": "boolean",
+      "description": "Enable the redesigned dark theme",
+      "values": {
+        "development": false,
+        "staging": true,
+        "production": false
+      },
+      "createdAt": "2026-12-25T12:00:00.000Z",
+      "updatedAt": "2026-12-25T12:08:00.000Z"
+    }
+  }
+}
+```
+
+### Possible error responses
+
+- `400 VALIDATION_ERROR`: invalid `projectId`/`key`, non-string/oversized `description`, or unexpected/immutable fields.
+- `400 INVALID_JSON`: malformed JSON request body.
+- `401 UNAUTHORIZED`: missing, invalid or expired authentication cookie.
+- `403 FORBIDDEN_ORIGIN`: disallowed browser origin on a state-changing request.
+- `404 PROJECT_NOT_FOUND`: project does not exist or belongs to another user.
+- `404 SETTING_NOT_FOUND`: setting does not exist in the project.
+- `413 PAYLOAD_TOO_LARGE`: request body exceeds `100kb`.
+- `500 INTERNAL_SERVER_ERROR`: unexpected database or transaction failure.
+
+---
+
+## `DELETE /api/v1/projects/:projectId/settings/:key`
+
+- **Purpose:** Hard-deletes a setting across all three environments while retaining its audit history (`before`: previous setting snapshot, `after`: `null`).
+- **Authentication:** Required (`toggleops_auth` cookie).
+
+### Request body
+
+```json
+{
+  "confirmProduction": true
+}
+```
+
+### Validation rules
+
+- Strict Zod validation (`z.strictObject`): requires literal boolean `confirmProduction: true`; rejects missing, `false`, `"true"`, `1`, and unexpected fields.
+
+### Example success response (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "message": "Setting deleted successfully"
+  }
+}
+```
+
+### Possible error responses
+
+- `400 VALIDATION_ERROR`: invalid `projectId`/`key`, missing or invalid `confirmProduction`, or unexpected fields.
+- `400 INVALID_JSON`: malformed JSON request body.
+- `401 UNAUTHORIZED`: missing, invalid or expired authentication cookie.
+- `403 FORBIDDEN_ORIGIN`: disallowed browser origin on a state-changing request.
+- `404 PROJECT_NOT_FOUND`: project does not exist or belongs to another user.
+- `404 SETTING_NOT_FOUND`: setting does not exist in the project.
+- `413 PAYLOAD_TOO_LARGE`: request body exceeds `100kb`.
+- `500 INTERNAL_SERVER_ERROR`: unexpected database or transaction failure.
