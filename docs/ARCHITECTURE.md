@@ -4,15 +4,15 @@ Phase 3 design • Planned behaviour and verification
 
 ## System boundary
 
-One React client provides a management console and a read-only playground. Both use the signed-in owner’s session. One Node.js process runs Express, with separate modules for authentication, projects, settings and history. This keeps deployment simple and allows settings and history to share a database transaction.
+One React client provides a management console and a read-only playground. Both use the signed-in owner’s session. One Node.js process runs Express, with separate modules for authentication, projects, settings, history, dashboard and consumer configuration. All nested project routes share authentication and project ownership verification while preserving the four-collection MongoDB design so settings and history share a database transaction.
 
 ```mermaid
 flowchart TD
   Console[React console] --> API[Express API]
-  Demo[React playground] --> Read[Read-only snapshot route]
+  Demo[React playground] --> Read[Read-only config route]
   Read --> Access[Authenticate and check ownership]
   API --> Access
-  Access --> Service[Project and settings services]
+  Access --> Service[Project, settings and read services]
   Service --> DB[(MongoDB via Mongoose)]
 ```
 

@@ -12,15 +12,16 @@ Phase 4 backend • Current MVP constraints
 
 ## Testing and integration coverage
 
-- **Mocked database in automated tests:** All 217 automated tests mock Mongoose operations (`User`, `Project`, `Setting`, `AuditLog` models, transaction sessions and connection methods). Live MongoDB Atlas checks and standalone verification scripts are run manually rather than in automated CI.
+- **Mocked database in automated tests:** All 279 automated tests mock Mongoose operations (`User`, `Project`, `Setting`, `AuditLog` models, transaction sessions and connection methods). Live MongoDB Atlas checks and standalone verification scripts are run manually rather than in automated CI.
+- **Read API live script not yet executed:** `server/scripts/verify-read-apis-live.js` has passed syntax checks only and has not yet been executed against a live backend and MongoDB instance.
 - **Simulated vs. infrastructure transaction failures:** `server/scripts/verify-transaction-rollback.js` simulates an application-level `AuditLog.create` failure inside a real transaction. It does not simulate a MongoDB server crash, network partition or genuine transient driver retry.
 - **Unisolated concurrency rejection source:** Live concurrent duplicate creation checks confirmed one `201`, one `409` and one persisted document, without isolating whether the `409` came from the pre-check query or the MongoDB `11000` duplicate-key handler.
-- **Browser-based auth and settings integration pending:** End-to-end authentication and settings workflows have not yet been integrated or tested from the React frontend (`client/`).
+- **Browser-based integration pending:** End-to-end authentication, project management, settings, history, dashboard and consumer playground workflows (including polling, in-memory caching, outage fallback and browser checks) have not yet been integrated or tested from the React frontend (`client/`).
 - **Entrypoint bootstrap not unit-tested:** `server/tests/server.test.js` exercises `createServerLifecycle`, while the `isEntrypoint` dynamic-import block in `server/src/server.js` runs only when `node src/server.js` starts directly.
 
 ## Deferred MVP scope
 
-- **Unimplemented planned capabilities:** Audit history retrieval API, dashboard overview statistics, consumer snapshot endpoint, project deletion, list pagination and React frontend integration are intentionally deferred to upcoming development phases rather than missing behaviour in the current module.
+- **Unimplemented planned capabilities:** Project deletion and React frontend integration (console UI, playground polling, timeout handling, in-memory caching, outage defaults/fallback and browser-based verification) are deferred to upcoming development phases.
 
 ## Operational notes
 

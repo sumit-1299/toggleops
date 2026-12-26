@@ -44,6 +44,9 @@ All endpoints are served under `/api/v1`. Request and response bodies use JSON (
 | `PATCH` | `/api/v1/projects/:projectId/settings/:key/value` | Required (`toggleops_auth` cookie) | Update one environment's value |
 | `PATCH` | `/api/v1/projects/:projectId/settings/:key/description` | Required (`toggleops_auth` cookie) | Update or clear a setting's description |
 | `DELETE` | `/api/v1/projects/:projectId/settings/:key` | Required (`toggleops_auth` cookie) | Hard-delete a setting across all environments |
+| `GET` | `/api/v1/projects/:projectId/history` | Required (`toggleops_auth` cookie) | List paginated audit history events for an owned project |
+| `GET` | `/api/v1/projects/:projectId/dashboard` | Required (`toggleops_auth` cookie) | Retrieve owner project count, flag/config counts and recent changes |
+| `GET` | `/api/v1/projects/:projectId/config` | Required (`toggleops_auth` cookie) | Retrieve environment-specific read-only flags and configuration values |
 
 ---
 
@@ -834,3 +837,190 @@ GET /api/v1/projects/:projectId/settings?search=dark&environment=staging&state=e
 - `404 SETTING_NOT_FOUND`: setting does not exist in the project.
 - `413 PAYLOAD_TOO_LARGE`: request body exceeds `100kb`.
 - `500 INTERNAL_SERVER_ERROR`: unexpected database or transaction failure.
+
+---
+
+## Read-only history, dashboard and consumer configuration endpoints
+
+All three read-only endpoints inherit `authenticate` and `:projectId` from the project router in a single authentication pass (`401 UNAUTHORIZED` otherwise). User identity is derived exclusively from the authenticated session (`req.user.id`). Path `:projectId` and query parameters are validated strictly before querying MongoDB, and project ownership is verified prior to reading settings, counts or audit history (`404 PROJECT_NOT_FOUND` for missing or inaccessible projects).
+
+Strict Zod query validation rejects unknown parameters, repeated parameters, nested operator keys (e.g., `page[$ne]=1`) and client-supplied `ownerId`, `actorId` or `projectId`.
+
+### Management settings vs. consumer configuration
+
+| Aspect | Management endpoints (`GET /settings`, `GET /settings/:key`) | Consumer endpoint (`GET /config?environment=...`) |
+| --- | --- | --- |
+| Purpose | Authoring console (inspecting and editing settings) | Read-only demo / playground runtime snapshot |
+| Environment scope | Returns all three environments (`development`, `staging`, `production`) | Returns only the single requested environment |
+| Payload shape | Array or object with full metadata (`id`, `projectId`, `kind`, `type`, `description`, `values`, timestamps) | Two flat key-value maps: `{ flags, settings }` with actual JSON values only |
+| Caching headers | Default API headers | `Cache-Control: no-store, no-cache, must-revalidate, private`, `Pragma: no-cache`, `Expires: 0` |
+| Client-side resilience | N/A | Polling, timeout, in-memory cache and defaults belong in the React consumer |
+
+---
+
+## `GET /api/v1/projects/:projectId/history`
+
+- **Purpose:** Returns audit events belonging exclusively to the authenticated owner's selected project, ordered newest first with deterministic tie-breaking (`createdAt` descending, `_id` descending). History for hard-deleted settings is retained (`before` snapshot, `after: null`). Returns an empty array and `totalPages: 0` when no events exist.
+- **Authentication:** Required (`toggleops_auth` cookie).
+- **Path parameter:** `:projectId` must be a valid 24-character hexadecimal MongoDB ObjectId.
+
+### Optional query parameters
+
+| Parameter | Default | Rules |
+| --- | --- | --- |
+| `page` | `1` | Positive safe integer string matching `^[1-9]\d*$`; offset `(page - 1) * limit` must be a safe integer |
+| `limit` | `20` | Positive safe integer string matching `^[1-9]\d*$`, maximum `100` |
+
+### Response schema and sanitization
+
+- `events[]`: `{ id, projectId, actor, key, action, environments, before, after, createdAt }`
+  - `actor`: `{ id, name, email }` for populated users (omitting `passwordHash`, tokens and internal metadata), `{ id }` for unpopulated references, or `null` if the referenced user no longer exists.
+  - `before` / `after`: independent `{ key, kind, type, description, values }` snapshots (preserving `false`, `0` and `""`) or `null` (`created` has `before: null`; `deleted` has `after: null`).
+  - `createdAt`: server-generated ISO-8601 timestamp string.
+- `pagination`: `{ total, page, limit, totalPages }` (`totalPages` is `0` when `total === 0`, otherwise `Math.ceil(total / limit)`).
+
+### Example success response (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "events": [
+      {
+        "id": "807f1f77bcf86cd799439001",
+        "projectId": "607f1f77bcf86cd7994390aa",
+        "actor": {
+          "id": "507f1f77bcf86cd799439011",
+          "name": "Ada Lovelace",
+          "email": "ada.lovelace@example.com"
+        },
+        "key": "dark_mode",
+        "action": "updated",
+        "environments": ["staging"],
+        "before": {
+          "key": "dark_mode",
+          "kind": "feature_flag",
+          "type": "boolean",
+          "description": "Enable dark theme",
+          "values": {
+            "development": false,
+            "staging": false,
+            "production": false
+          }
+        },
+        "after": {
+          "key": "dark_mode",
+          "kind": "feature_flag",
+          "type": "boolean",
+          "description": "Enable dark theme",
+          "values": {
+            "development": false,
+            "staging": true,
+            "production": false
+          }
+        },
+        "createdAt": "2026-12-25T12:05:00.000Z"
+      }
+    ],
+    "pagination": {
+      "total": 1,
+      "page": 1,
+      "limit": 20,
+      "totalPages": 1
+    }
+  }
+}
+```
+
+### Possible error responses
+
+- `400 VALIDATION_ERROR`: invalid `projectId`, invalid/non-positive/leading-zero/decimal pagination values, `limit > 100`, safe-integer offset overflow, or unexpected/repeated/nested query parameters.
+- `401 UNAUTHORIZED`: missing, invalid or expired authentication cookie.
+- `404 PROJECT_NOT_FOUND`: project does not exist or belongs to another user.
+- `500 INTERNAL_SERVER_ERROR`: sanitized unexpected database or server failure.
+
+---
+
+## `GET /api/v1/projects/:projectId/dashboard`
+
+- **Purpose:** Returns an owner-scoped overview for the selected project and environment: total owned projects, feature flag counts (`total`, `enabled`, `disabled`), configuration count (`total`), and the five most recent audit events (reusing the same audit event serializer and deterministic ordering as `/history`). Boolean configurations are excluded from feature flag counts, and `enabled + disabled === total` for feature flags. Empty projects return zero counts and `recentChanges: []`.
+- **Authentication:** Required (`toggleops_auth` cookie).
+- **Path parameter:** `:projectId` must be a valid 24-character hexadecimal MongoDB ObjectId.
+
+### Required query parameters
+
+| Parameter | Allowed values | Rules |
+| --- | --- | --- |
+| `environment` | `development`, `staging`, `production` | Required; no default |
+
+### Example success response (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "environment": "staging",
+    "projectCount": 3,
+    "counts": {
+      "featureFlags": {
+        "total": 4,
+        "enabled": 2,
+        "disabled": 2
+      },
+      "configurations": {
+        "total": 3
+      }
+    },
+    "recentChanges": []
+  }
+}
+```
+
+### Possible error responses
+
+- `400 VALIDATION_ERROR`: invalid `projectId`, missing/invalid `environment`, or unexpected/repeated/nested query parameters.
+- `401 UNAUTHORIZED`: missing, invalid or expired authentication cookie.
+- `404 PROJECT_NOT_FOUND`: project does not exist or belongs to another user.
+- `500 INTERNAL_SERVER_ERROR`: sanitized unexpected database or server failure.
+
+---
+
+## `GET /api/v1/projects/:projectId/config`
+
+- **Purpose:** Returns a minimal, read-only runtime configuration snapshot for the selected project and environment, separating feature flags (`data.flags`) from typed configuration settings (`data.settings`). Only the requested environment is projected from MongoDB; actual JSON types and falsy values (`false`, `0`, `""`) are preserved. Audit history, actor data, ownership fields, IDs, descriptions, types and timestamps are never exposed. Empty projects return `{ "flags": {}, "settings": {} }`.
+- **Authentication:** Required (`toggleops_auth` cookie).
+- **Path parameter:** `:projectId` must be a valid 24-character hexadecimal MongoDB ObjectId.
+- **Response headers:** Sets `Cache-Control: no-store, no-cache, must-revalidate, private`, `Pragma: no-cache` and `Expires: 0` on responses from the config router (including validation, not-found and error responses) to prevent unwanted browser caching during consumer polling.
+- **Safe key handling:** Builds `flags` and `settings` using null-prototype objects (`Object.create(null)`) and validates keys against `SETTING_KEY_REGEX`, so valid persisted keys such as `constructor` and `prototype` are returned safely without prototype pollution.
+
+### Required query parameters
+
+| Parameter | Allowed values | Rules |
+| --- | --- | --- |
+| `environment` | `development`, `staging`, `production` | Required; no default |
+
+### Example success response (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "flags": {
+      "dark_mode": true,
+      "maintenance_mode": false
+    },
+    "settings": {
+      "welcome_message": "Welcome Tester",
+      "max_upload_size": 50,
+      "show_banner": true
+    }
+  }
+}
+```
+
+### Possible error responses
+
+- `400 VALIDATION_ERROR`: invalid `projectId`, missing/invalid `environment`, or unexpected/repeated/nested query parameters.
+- `401 UNAUTHORIZED`: missing, invalid or expired authentication cookie.
+- `404 PROJECT_NOT_FOUND`: project does not exist or belongs to another user.
+- `500 INTERNAL_SERVER_ERROR`: sanitized unexpected database or server failure.
