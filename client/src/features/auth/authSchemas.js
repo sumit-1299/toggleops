@@ -31,6 +31,25 @@ export const loginFormSchema = z.object({
     .refine(isWithinPasswordByteLimit, 'Password must not exceed 72 UTF-8 bytes'),
 });
 
+export const authUserSchema = z.object({
+  id: z.string().refine((value) => value.trim().length > 0, 'Invalid user id'),
+  name: z.string().refine((value) => value.trim().length > 0, 'Invalid user name'),
+  email: z.email('Invalid user email'),
+  createdAt: z
+    .string()
+    .refine(
+      (value) => value.trim().length > 0 && !Number.isNaN(Date.parse(value)),
+      'Invalid user timestamp',
+    ),
+});
+
+export const authUserResponseSchema = z.object({
+  success: z.literal(true),
+  data: z.object({
+    user: authUserSchema,
+  }),
+});
+
 export const registerFormSchema = z
   .object({
     name: z

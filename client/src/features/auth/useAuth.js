@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../lib/apiClient.js';
 import {
+  assertAuthUser,
   getCurrentUserRequest,
   loginRequest,
   logoutRequest,
@@ -19,7 +20,8 @@ export function useCurrentUser() {
     queryKey: authKeys.me(),
     queryFn: async ({ signal }) => {
       try {
-        return await getCurrentUserRequest({ signal });
+        const user = await getCurrentUserRequest({ signal });
+        return assertAuthUser(user);
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
           clearProtectedQueries(queryClient);
@@ -48,7 +50,10 @@ export function useLogin() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ email, password }) => loginRequest({ email, password }),
+    mutationFn: async ({ email, password }) => {
+      const user = await loginRequest({ email, password });
+      return assertAuthUser(user);
+    },
     retry: false,
     onSuccess: (user) => {
       clearProtectedQueries(queryClient);
@@ -59,7 +64,10 @@ export function useLogin() {
 
 export function useRegister() {
   return useMutation({
-    mutationFn: ({ name, email, password }) => registerRequest({ name, email, password }),
+    mutationFn: async ({ name, email, password }) => {
+      const user = await registerRequest({ name, email, password });
+      return assertAuthUser(user);
+    },
     retry: false,
   });
 }

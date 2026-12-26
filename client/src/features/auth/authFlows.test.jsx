@@ -373,4 +373,65 @@ describe('Authentication pages and routing flows', () => {
       ).toBeInTheDocument();
     });
   });
+
+  it('treats malformed successful /auth/me response as a session error instead of unauthenticated', async () => {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(['projects'], [{ id: 'p1', name: 'Existing Project' }]);
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonResponse({ success: true, data: {} }, 200),
+    );
+
+    const { router } = renderApp(['/dashboard'], queryClient);
+
+    expect(await screen.findByText('Unable to verify your session')).toBeInTheDocument();
+    expect(screen.getByText('INVALID_RESPONSE')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/dashboard');
+    expect(queryClient.getQueryData(['projects'])).toEqual([
+      { id: 'p1', name: 'Existing Project' },
+    ]);
+  });
+
+  it('shows error and stays on /login when login returns malformed 200 response', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(unauthorizedResponse())
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: { user: null } }, 200));
+
+    const { router } = renderApp(['/login']);
+    await screen.findByRole('heading', { name: 'Welcome back' });
+
+    await user.type(screen.getByLabelText('Email address'), 'ada@example.com');
+    await user.type(screen.getByLabelText('Password'), 'ExampleStrongPassword!123');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Received an invalid authentication response from the server.',
+    );
+    expect(router.state.location.pathname).toBe('/login');
+  });
+
+  it('shows error and stays on /register when register returns malformed 201 response', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(unauthorizedResponse())
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: {} }, 201));
+
+    const { router } = renderApp(['/register']);
+    await screen.findByRole('heading', { name: 'Create your account' });
+
+    await user.type(screen.getByLabelText('Full name'), 'Ada Lovelace');
+    await user.type(screen.getByLabelText('Email address'), 'ada@example.com');
+    await user.type(screen.getByLabelText('Password'), 'ExampleStrongPassword!123');
+    await user.type(
+      screen.getByLabelText('Confirm password'),
+      'ExampleStrongPassword!123',
+    );
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Received an invalid authentication response from the server.',
+    );
+    expect(router.state.location.pathname).toBe('/register');
+  });
 });
