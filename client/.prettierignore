@@ -1,0 +1,14 @@
+node_modules
+coverage
+dist
+build
+logs
+*.log
+tmp
+temp
+.cache
+.vite
+package-lock.json
+.env
+.env.*
+!.env.example
