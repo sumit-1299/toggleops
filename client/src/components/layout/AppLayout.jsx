@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Flag,
   History,
@@ -23,8 +23,6 @@ import { ProjectDialog } from '../../features/projects/components/ProjectDialog.
 import { cn } from '../../lib/utils.js';
 
 const UPCOMING_NAV_ITEMS = [
-  { key: 'flags', label: 'Feature Flags', icon: Flag },
-  { key: 'configs', label: 'Configurations', icon: SlidersHorizontal },
   { key: 'history', label: 'Audit History', icon: History },
   { key: 'playground', label: 'Consumer Playground', icon: Play },
 ];
@@ -44,9 +42,22 @@ function SidebarContent({
   showCollapseToggle = false,
   showMobileClose = false,
 }) {
+  const location = useLocation();
+  const envParam = new URLSearchParams(location.search).get('environment');
+  const envSuffix =
+    envParam && ['development', 'staging', 'production'].includes(envParam)
+      ? `?environment=${envParam}`
+      : '';
+
   const overviewPath = activeProject
-    ? `/projects/${activeProject.id}/overview`
+    ? `/projects/${activeProject.id}/overview${envSuffix}`
     : '/dashboard';
+  const flagsPath = activeProject
+    ? `/projects/${activeProject.id}/flags${envSuffix}`
+    : null;
+  const configsPath = activeProject
+    ? `/projects/${activeProject.id}/configurations${envSuffix}`
+    : null;
 
   return (
     <div className="flex h-full flex-col bg-bg-secondary">
@@ -117,6 +128,52 @@ function SidebarContent({
           <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" />
           {!collapsed && <span className="truncate">Overview</span>}
         </NavLink>
+
+        {[
+          { key: 'flags', label: 'Feature Flags', to: flagsPath, icon: Flag },
+          {
+            key: 'configs',
+            label: 'Configurations',
+            to: configsPath,
+            icon: SlidersHorizontal,
+          },
+        ].map(({ key, label, to, icon: Icon }) =>
+          to ? (
+            <NavLink
+              key={key}
+              to={to}
+              onClick={onNavigate}
+              title={collapsed ? label : undefined}
+              className={({ isActive }) =>
+                cn(
+                  'flex h-9 items-center gap-2.5 rounded-md text-[13px] font-medium transition-colors',
+                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                  collapsed ? 'justify-center px-0' : 'px-2.5',
+                  isActive
+                    ? 'bg-accent-subtle text-accent-text'
+                    : 'text-text-secondary hover:bg-surface-hover hover:text-text',
+                )
+              }
+            >
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {!collapsed && <span className="truncate">{label}</span>}
+            </NavLink>
+          ) : (
+            <span
+              key={key}
+              role="link"
+              aria-disabled="true"
+              title={collapsed ? `${label} (select a project)` : 'Select a project first'}
+              className={cn(
+                'flex h-9 cursor-not-allowed items-center gap-2.5 rounded-md text-[13px] text-text-muted opacity-60 select-none',
+                collapsed ? 'justify-center px-0' : 'px-2.5',
+              )}
+            >
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {!collapsed && <span className="truncate">{label}</span>}
+            </span>
+          ),
+        )}
 
         <div className="pt-2">
           {!collapsed && (

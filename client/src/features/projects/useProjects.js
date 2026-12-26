@@ -9,6 +9,7 @@ import {
   updateProjectRequest,
 } from './projectApi.js';
 import { projectKeys } from './projectKeys.js';
+import { dashboardKeys } from '../dashboard/dashboardKeys.js';
 import { isValidProjectId } from './projectSchemas.js';
 
 const PROJECTS_STALE_TIME_MS = 30 * 1000;
@@ -84,6 +85,7 @@ export function useCreateProject() {
       if (!userId) return;
       queryClient.setQueryData(projectKeys.detail(userId, project.id), project);
       queryClient.invalidateQueries({ queryKey: projectKeys.list(userId) });
+      queryClient.invalidateQueries({ queryKey: dashboardKeys.user(userId) });
     },
   });
 }
