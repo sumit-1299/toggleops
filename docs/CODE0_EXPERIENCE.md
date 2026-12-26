@@ -48,3 +48,38 @@ Code0 reviewed the existing project documentation and proposed updates covering:
 ### Outcome
 
 The design documentation baseline is now internally consistent across the four collections and core MVP invariants. Application implementation, automated testing and runtime verification have not yet been performed.
+
+## Activity 2 — Transaction Helper Review and Verification
+
+### Objective
+
+Review `runInTransaction` in [setting.service.js](../server/src/services/setting.service.js) for session propagation, retry correctness, error propagation and session cleanup.
+
+### Code0 Contribution
+
+Code0 reviewed the `runInTransaction` helper and raised two concerns plus one verification recommendation:
+
+- Passing the `session` object explicitly into `work(session)`
+- Absence of explicit application-level transaction retry logic
+- Verifying that `session.endSession()` is awaited once and that non-duplicate errors propagate unchanged
+
+### Recommendations Evaluated
+
+- **Explicit session propagation:** Checked against the [Mongoose transactions documentation](https://mongoosejs.com/docs/transactions.html).
+- **Application-level retry loop:** Checked against the [MongoDB Node.js driver transactions documentation](https://www.mongodb.com/docs/drivers/node/current/crud/transactions/).
+- **Session cleanup and error propagation verification:** Checked against existing mocked tests in [setting.test.js](../server/tests/setting.test.js).
+
+### Engineering Decisions
+
+- **Retained explicit session propagation:** Database operations participating in a MongoDB transaction require the active `session`, so passing `session` to `work(session)` is necessary and intentional.
+- **Retained `session.withTransaction()` without custom retry logic:** The MongoDB driver's `withTransaction()` already handles eligible transient transaction errors and commit retries; adding a custom retry loop would duplicate driver behaviour.
+- **Accepted verification recommendation:** Kept error propagation and awaited session cleanup explicitly covered in automated tests without exporting private helpers.
+
+### Independent Verification
+
+- **Prior live rollback evidence (performed before the Code0 review):** Executed [verify-transaction-rollback.js](../server/scripts/verify-transaction-rollback.js) against a dedicated isolated test database (`toggleops_rollback_test`) using a real MongoDB transaction and a simulated application-level `AuditLog.create` failure. Confirmed that the staging mutation was visible inside the active transaction, original values and `updatedAt` were preserved after abort, the audit event count remained unchanged, and a subsequent recovery transaction succeeded (`10` checks passed, `0` cleanup failures). This script does not test real transient driver retries or MongoDB server crashes.
+- **Automated unit tests:** Existing tests in `server/tests/setting.test.js` already covered mutation failure, audit failure, commit failure, retry snapshot reset and `session.endSession()` call counts. Added one focused regression test verifying exact error-instance identity (`rejects.toBe`) and that `session.endSession()` is awaited exactly once before settlement.
+
+### Outcome
+
+`runInTransaction` remained unchanged. Explicit session passing and `session.withTransaction()` retry handling were retained as documented, and non-duplicate error propagation plus awaited single-call session cleanup are explicitly covered by automated tests.

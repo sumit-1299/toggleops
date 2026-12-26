@@ -25,6 +25,8 @@ Located under `server/tests/`:
 | `auth.test.js` | 12 | `User` schema safety, registration validation, real bcrypt cost-12 hash verification, duplicate email, `11000` race condition and sanitized errors |
 | `authFlow.test.js` | 11 | HS256 JWT signing/verification, Supertest agent login → profile → logout flow, cookie attributes, `Secure` flag in production, generic 401 errors, expired/wrong-issuer/wrong-audience/wrong-alg JWTs, deleted user and origin checks |
 | `project.test.js` | 42 | `Project` schema and compound unique index, auth enforcement, owner isolation, CRUD create/list/get/update, name normalization, case-only rename, partial `$set` updates, concurrent disappearance (`404`), duplicate/11000 handling (`409`), cross-user rename collision (`404`), boundary validation (80/81, 500/501, non-string, `null`, whitespace), origin checks and sanitized errors |
+| `setting.test.js` | 40 | `Setting`/`AuditLog` schemas and indexes, strict non-coerced JSON types, `false`/`0`/`""` preservation, `confirmProduction` enforcement (incl. flag creation), immutable field rejection, ownership isolation, targeted `$set` updates, snapshot independence, no-op skipping, hard deletion, session propagation, retry snapshot reset, commit failure and exact error/awaited `endSession` verification |
+| `setting.routes.test.js` | 68 | All 6 nested settings endpoints, single-pass `authenticate`, origin checks, discriminated `kind` creation, `confirmProduction` rejections (`false`, `"true"`, `1`), numeric-string & `11000` handling, description update `404`s, search/kind/environment/state filtering with exact MongoDB filter assertions, regex escaping (`\`, `?`, `|`), repeated/nested/unknown query rejection and sanitized failures |
 
 ## Running automated checks
 
@@ -37,11 +39,11 @@ npm run format:check
 npm test
 ```
 
-Latest automated run: `8` test files passed, `109` tests passed, `0` failed. Automated tests never connect to the live Atlas database.
+Latest automated run: `10` test files passed, `217` tests passed, `0` failed. Automated tests never connect to the live Atlas database.
 
 ## Developer-performed manual MongoDB Atlas verification
 
-Manual checks were performed separately by the developer against a live local server connected to MongoDB Atlas (real database IDs, credentials, cookies, JWTs and connection strings omitted). Automated tests above mock Mongoose operations and are distinct from these live database checks.
+Manual checks and standalone verification scripts were performed separately by the developer against live MongoDB Atlas databases (real database IDs, credentials, cookies, JWTs and connection strings omitted). Automated tests above mock Mongoose operations and are distinct from these live database checks.
 
 ### Readiness and authentication
 
@@ -77,6 +79,54 @@ Manual checks were performed separately by the developer against a live local se
 | MongoDB Atlas index `ownerId_1_normalizedName_1` | Confirmed `UNIQUE`, `COMPOUND` and `READY` |
 
 *(Note: The concurrent live creation check confirmed one `201`, one `409` and a single stored document, without proving whether the `409` originated from the pre-check query or the MongoDB `11000` duplicate-key handler.)*
+
+### Settings, feature flags, search and filtering
+
+| Check | Expected / Observed Result |
+| --- | --- |
+| Live integration script (`verify-settings-live.js`) | Two independent executions; `8` checks passed per execution; `0` cleanup failures |
+| Concurrent duplicate feature flag creation | Returned HTTP `201` and HTTP `409` (`SETTING_KEY_ALREADY_EXISTS`), one setting persisted |
+| Concurrent `development` and `staging` updates | Both returned HTTP `200`; sibling values preserved (`production` stayed `false`) |
+| No-op `staging` update | Returned HTTP `200`; value and `updatedAt` preserved |
+| Production confirmation enforcement | Missing, `"true"` and `false` rejected with HTTP `400`; literal `true` succeeded |
+| Cross-user ownership isolation | Returned HTTP `404` for read, update, delete and list; second user created identical key independently |
+| Hard deletion and retained audit history | Unconfirmed delete returned HTTP `400`; confirmed delete returned HTTP `200` and subsequent read returned HTTP `404`; audit history retained |
+| Search and filtering (manual requests) | Verified through `12` manual requests across search, kind, environment and state filters |
+| MongoDB Atlas database indexes | Confirmed `settings` unique compound index `(projectId, key)` and `auditlogs` index `(projectId, createdAt descending)` |
+
+### Isolated transaction rollback verification
+
+| Check | Expected / Observed Result |
+| --- | --- |
+| Rollback script (`verify-transaction-rollback.js`) | `10` checks passed; `0` cleanup failures against dedicated `toggleops_rollback_test` database |
+| Controlled failure simulation | Real MongoDB transaction with simulated application-level `AuditLog.create` failure |
+| In-transaction mutation visibility | Confirmed `staging: true` visible inside active transaction before simulated failure |
+| Rollback outcome | Original values (`staging: false`, siblings unchanged), `updatedAt` and audit event count preserved after abort |
+| Recovery transaction | Subsequent normal `staging: true` update succeeded and recorded the expected audit event |
+
+*(Note: The rollback script simulates an application-level audit insertion failure inside the transaction; it does not simulate a MongoDB server crash, network partition or genuine transient driver retry.)*
+
+## Running live verification scripts
+
+Both scripts are manually invoked (never executed by `npm test`) using Node.js `v24.24.0`. Never commit credentials or connection strings.
+
+1. **Settings live API verification** (requires the backend running on `http://localhost:5000`; does not read `.env` or connect to MongoDB directly):
+
+```bash
+cd server
+node scripts/verify-settings-live.js
+```
+
+   - Creates two temporary test users, two temporary projects and two temporary flags. Deletes only the temporary settings created during the run; the generated test users, projects and audit log entries remain in the development database for inspection.
+
+2. **Transaction rollback verification** (requires a replica-set URI explicitly targeting `toggleops_rollback_test`; never falls back to `MONGODB_URI` and refuses `toggleops`):
+
+```bash
+cd server
+MONGODB_TEST_URI="<replica-set-uri-for-toggleops_rollback_test>" node scripts/verify-transaction-rollback.js
+```
+
+   - Deletes only the records created by that run (never calls `dropDatabase`) and disconnects Mongoose on exit.
 
 ## Regression history
 

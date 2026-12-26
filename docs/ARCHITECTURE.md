@@ -18,7 +18,7 @@ flowchart TD
 
 ## Walkthrough • Turn on staging dark mode
 
-1. React shows the current project, key and environment. Disable the switch while saving. For production, show the proposed change and require explicit confirmation via `confirmProduction: true`; the server enforces this for production-affecting operations including deletion across environments, and ownership checks are mandatory.
+1. React shows the current project, key and environment. Disable the switch while saving. For production-affecting operations—initial feature flag or configuration creation, `production` value updates, and deletion across environments—show the proposed change and require explicit confirmation via `confirmProduction: true`; the server enforces this while keeping `development`/`staging` value updates and description-only changes independent of production confirmation. Ownership checks are always mandatory.
 2. Express authenticates the request. Validate the key, allowed environment and actual JSON type. Reject a string such as "false" for a flag. Use strict Zod validation to reject unexpected request fields with HTTP 400. All timestamps are server-generated; reject client-supplied ownership and timestamp fields.
 3. Check the project against the verified user ID. Scope the setting lookup by project and key. Never accept an owner ID as proof of identity.
 4. The service reads the old value, updates only the selected field (or hard-deletes the setting) and appends the audit event (recording the previous setting snapshot in `before` and `null` in `after` for deletion) in one transaction. Abort the entire transaction if either operation fails; the old value is preserved and no change is applied. Skip unchanged writes. Return success after commit.
