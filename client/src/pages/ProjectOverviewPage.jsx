@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   Copy,
   Flag,
@@ -376,9 +377,21 @@ export function ProjectOverviewPage() {
                         Latest committed changes across this project.
                       </CardDescription>
                     </div>
-                    <Badge variant="neutral" className="font-mono text-[10px] uppercase">
-                      Project-wide
-                    </Badge>
+                    <div className="flex items-center gap-2.5">
+                      <Badge
+                        variant="neutral"
+                        className="font-mono text-[10px] uppercase"
+                      >
+                        Project-wide
+                      </Badge>
+                      <Link
+                        to={`/projects/${project.id}/history`}
+                        className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-accent-text transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                      >
+                        View all activity
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Link>
+                    </div>
                   </CardHeader>
                   <div className="border-t border-border">
                     <RecentActivityList events={dashboard.recentChanges} />
