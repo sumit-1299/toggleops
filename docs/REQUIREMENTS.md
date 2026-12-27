@@ -1,6 +1,6 @@
 # ToggleOps | Feature flags and configuration
 
-Phase 2 · Proposed MVP · 25 December 2026
+Full-stack MVP · R01–R09 implemented (see [TESTING.md](TESTING.md) for verification layers)
 
 ## Problem and objective
 
@@ -57,10 +57,10 @@ In-memory data disappears on reload. Cached values can remain stale throughout a
 
 ## Definition of done
 
-- [ ] Map R01–R09 to automated checks or reproducible manual steps. Record actual outcomes, including failures and limitations.
-- [ ] Verify database persistence, ownership isolation, duplicate rejection, production cancellation, audit consistency and recovery after an outage.
-- [ ] Include concurrent duplicate creation and transaction rollback in the verification plan.
-- [ ] Run lint, tests and the production frontend build. Review the diff for credentials, debug output and unrelated changes.
+- [x] Map R01–R09 to automated checks or reproducible manual steps. Record actual outcomes, including failures and limitations.
+- [x] Verify database persistence, ownership isolation, duplicate rejection, production cancellation, audit consistency and recovery after an outage.
+- [x] Include concurrent duplicate creation and transaction rollback in the verification plan.
+- [x] Run lint, tests and the production frontend build. Review the diff for credentials, debug output and unrelated changes.
 - [ ] Include an example environment file with placeholders. Verify install and run instructions from a clean checkout.
-- [ ] README covers purpose, features, architecture, stack, setup, commands, screenshots or demo, limitations and 3–5 genuine Code0 activities. For each, describe assistance, independent verification and outcome.
+- [x] README covers purpose, features, architecture, stack, setup, commands, screenshots or demo, limitations and 3–5 genuine Code0 activities. For each, describe assistance, independent verification and outcome.
 - [ ] Review the public GitHub repository as a signed-out visitor and check every shared link.

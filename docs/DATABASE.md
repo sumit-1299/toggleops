@@ -1,6 +1,6 @@
 # ToggleOps data model
 
-Phase 3 design • MongoDB and Mongoose
+Full-stack MVP • MongoDB and Mongoose
 
 ## Collections
 

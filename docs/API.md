@@ -1,6 +1,6 @@
 # ToggleOps API reference
 
-Phase 4 backend • Currently implemented endpoints only
+Full-stack MVP • Implemented backend endpoints consumed by the React client
 
 All endpoints are served under `/api/v1`. Request and response bodies use JSON (maximum request body size: `100kb`).
 
