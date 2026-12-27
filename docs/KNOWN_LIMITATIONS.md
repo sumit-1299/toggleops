@@ -1,6 +1,6 @@
 # ToggleOps known limitations
 
-Phase 4 backend • Current MVP constraints
+Full-stack MVP • Current constraints and deferred scope
 
 ## Authentication and session management
 
@@ -12,15 +12,21 @@ Phase 4 backend • Current MVP constraints
 
 ## Testing and integration coverage
 
-- **Mocked database in automated tests:** All 279 automated tests mock Mongoose operations (`User`, `Project`, `Setting`, `AuditLog` models, transaction sessions and connection methods). Live MongoDB Atlas checks and standalone verification scripts are run manually rather than in automated CI.
+- **Mocked dependencies in automated tests:** All 279 backend tests mock Mongoose operations (`User`, `Project`, `Setting`, `AuditLog` models, transaction sessions and connection methods), and all 215 frontend tests mock `fetch` responses. Live MongoDB Atlas checks and standalone verification scripts are run manually rather than in automated CI.
 - **Simulated vs. infrastructure transaction failures:** `server/scripts/verify-transaction-rollback.js` simulates an application-level `AuditLog.create` failure inside a real transaction. It does not simulate a MongoDB server crash, network partition or genuine transient driver retry.
 - **Unisolated concurrency rejection source:** Live concurrent duplicate creation checks confirmed one `201`, one `409` and one persisted document, without isolating whether the `409` came from the pre-check query or the MongoDB `11000` duplicate-key handler.
-- **Browser-based integration pending:** End-to-end authentication, project management, settings, history, dashboard and consumer playground workflows (including polling, in-memory caching, outage fallback and browser checks) have not yet been integrated or tested from the React frontend (`client/`).
+- **End-to-end browser verification separate from unit tests:** React frontend modules (authentication, projects, dashboard, settings, audit history and consumer playground) are implemented and covered by 215 mocked Vitest/RTL tests, but automated full-stack browser tests (e.g. Playwright against a live replica set) are not yet included; two-tab live browser verification is performed manually.
 - **Entrypoint bootstrap not unit-tested:** `server/tests/server.test.js` exercises `createServerLifecycle`, while the `isEntrypoint` dynamic-import block in `server/src/server.js` runs only when `node src/server.js` starts directly.
+
+## Frontend and consumer resilience constraints
+
+- **In-memory consumer cache only:** Validated snapshots in the Consumer Playground are stored in memory inside TanStack Query and disappear on full browser reload (as intended by R09).
+- **No maximum cache age warning:** Cached fallback snapshots can remain stale throughout an outage; maximum cache age warnings are deferred as a future enhancement.
+- **Vite bundle-size advisory:** The single production JS entry bundle (`~748 kB` minified) exceeds Vite's default `500 kB` warning threshold. Route-level code splitting is deferred.
 
 ## Deferred MVP scope
 
-- **Unimplemented planned capabilities:** Project deletion and React frontend integration (console UI, playground polling, timeout handling, in-memory caching, outage defaults/fallback and browser-based verification) are deferred to upcoming development phases.
+- **Unimplemented planned capabilities:** Project deletion, team roles/RBAC, percentage rollouts, WebSocket/SSE push updates, maximum cache age warnings and automated end-to-end browser testing are deferred beyond the MVP.
 
 ## Operational notes
 

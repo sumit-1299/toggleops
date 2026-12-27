@@ -1,6 +1,6 @@
 # ToggleOps architecture
 
-Phase 3 design • Planned behaviour and verification
+Full-stack MVP • Implemented architecture and verification
 
 ## System boundary
 

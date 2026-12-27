@@ -1,6 +1,6 @@
 # ToggleOps testing guide
 
-Phase 4 backend • Automated and manual verification
+Full-stack MVP • Automated and manual verification
 
 ## Testing strategy
 
@@ -31,18 +31,64 @@ Located under `server/tests/`:
 | `dashboard.routes.test.js` | 18 | Dashboard overview endpoint, auth/ownership enforcement, owner-scoped `projectCount`, `Setting.aggregate` `ObjectId` matching and environment scoping, boolean configuration exclusion (including config-only projects), 5-item `recentChanges` reuse, empty projects, strict query validation and sanitized errors |
 | `config.routes.test.js` | 15 | Consumer configuration endpoint, auth/ownership enforcement, environment-only projection, flag vs. setting separation, JSON type and `false`/`0`/`""` preservation, safe handling of `constructor`/`prototype` keys, invalid/missing-env skipping, empty config, `no-store` cache headers, strict query validation and sanitized errors |
 
+## Frontend test suites
+
+Located under `client/src/`:
+
+| File | Tests | Scope |
+| --- | --- | --- |
+| `app/ThemeProvider.test.jsx` | 4 | Dark default, theme toggle persistence and unavailable storage handling |
+| `app/queryClient.test.js` | 4 | Conservative retry defaults (skips `4xx`, aborts and malformed responses) |
+| `components/ui/components.test.jsx` | 11 | Button loading/disabled, Input accessibility, PasswordInput, ToggleSwitch keyboard and EnvironmentBadge |
+| `lib/apiClient.test.js` | 8 | Credentials inclusion, JSON parsing, structured errors, network failures, timeout and abort |
+| `features/auth/authApi.test.js` | 31 | Auth API contracts, credentials and malformed successful response rejection |
+| `features/auth/authSchemas.test.js` | 6 | Registration/login Zod schemas including 12-char min and 72-byte UTF-8 max |
+| `features/auth/authFlows.test.jsx` | 15 | Login, registration, duplicate email, route guards, session restore, logout and cache cleanup |
+| `features/projects/projectApi.test.js` | 4 | Project CRUD requests, validation and response checks |
+| `features/projects/projectWorkspace.test.jsx` | 12 | Empty onboarding, create/select/rename/edit, duplicates, invalid IDs, cache isolation and logout |
+| `features/dashboard/dashboardApi.test.js` | 13 | Dashboard request contract, strict response validation and formatting helpers |
+| `features/dashboard/dashboardOverview.test.jsx` | 8 | Real counts, zero states, distribution bar, activity summaries, env URL persistence and retry |
+| `features/settings/settingApi.test.js` | 15 | Settings read/mutation APIs, strict types and exact payloads |
+| `features/settings/settingsWorkspace.test.jsx` | 7 | Flag/config tables, search/filter URL persistence, keyboard env tabs and projectCount invalidation |
+| `features/settings/featureFlagMutations.test.jsx` | 9 | Flag creation, dev/staging toggle, production confirm/cancel, failure rollback and cache sync |
+| `features/settings/configurationMutations.test.jsx` | 7 | Typed config create/edit across `boolean`/`number`/`string`, falsy values, no-op and prod confirm |
+| `features/settings/settingManagement.test.jsx` | 5 | Description edit/clear, 500-char limit, exact-key + checkbox delete and detail cache removal |
+| `features/history/historyApi.test.js` | 13 | Paginated request/validation, URL param overflow guard, diff helpers and stale `401` protection |
+| `features/history/historyPage.test.jsx` | 7 | Event rendering, expandable diffs, falsy values, pagination, out-of-range recovery and invalidation |
+| `features/playground/playgroundApi.test.js` | 29 | Strict config parsing, `constructor`/`prototype` keys, pure fallback logic, `4xx` precedence and stale `401` |
+| `features/playground/playgroundPage.test.jsx` | 7 | Live preview, 10s polling, pause/resume, StrictMode cleanup, `CACHED`/`DEFAULTS`/recovery and outage sim |
+
 ## Running automated checks
 
 Use the Node.js version specified in `.nvmrc` (`v24.24.0`):
 
 ```bash
+# Backend
 cd server
 npm run lint
 npm run format:check
 npm test
+
+# Frontend
+cd ../client
+npm run lint
+npm run format:check
+npm test
+npm run build
 ```
 
-Latest automated run: `13` test files passed, `279` tests passed, `0` failed. Automated tests never connect to the live Atlas database.
+Latest verified automated runs on Node.js `v24.24.0`:
+
+- **Backend (`server/`):** `13` test files passed, `279` tests passed, `0` failed (mocked Mongoose models; never connects to live Atlas).
+- **Frontend (`client/`):** `20` test files passed, `215` tests passed, `0` failed (mocked `fetch`; never connects to a running backend).
+- **Combined total:** `33` test files passed, `494` tests passed, `0` failed.
+- **Production frontend build (`client/`):** Passed (`dist/index.html` `1.36 kB`, CSS `56.66 kB`, JS `748.19 kB` minified; existing Vite `>500 kB` chunk-size advisory unchanged).
+
+## Verification layers distinguished
+
+- **Automated mocked tests:** Backend (`279`) and frontend (`215`) suites run deterministically without live MongoDB Atlas or network access.
+- **Previously recorded live MongoDB Atlas checks:** Executed manually by the developer against Atlas using the backend API and standalone scripts documented below (not re-run during documentation finalization).
+- **Developer-performed browser verification:** Full end-to-end visual inspection and interactive two-tab live browser walkthroughs against a running backend and MongoDB Atlas instance should be performed separately by the developer; automated tests do not substitute for manual browser verification.
 
 ## Developer-performed manual MongoDB Atlas verification
 

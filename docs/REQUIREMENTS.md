@@ -1,6 +1,6 @@
 # ToggleOps | Feature flags and configuration
 
-Phase 2 · Proposed MVP · 25 December 2026
+Full-stack MVP · R01–R09 implemented (see [TESTING.md](TESTING.md) for verification layers)
 
 ## Problem and objective
 
