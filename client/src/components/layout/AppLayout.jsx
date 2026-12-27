@@ -23,7 +23,6 @@ import { ProjectDialog } from '../../features/projects/components/ProjectDialog.
 import { cn } from '../../lib/utils.js';
 
 const UPCOMING_NAV_ITEMS = [
-  { key: 'history', label: 'Audit History', icon: History },
   { key: 'playground', label: 'Consumer Playground', icon: Play },
 ];
 
@@ -58,6 +57,7 @@ function SidebarContent({
   const configsPath = activeProject
     ? `/projects/${activeProject.id}/configurations${envSuffix}`
     : null;
+  const historyPath = activeProject ? `/projects/${activeProject.id}/history` : null;
 
   return (
     <div className="flex h-full flex-col bg-bg-secondary">
@@ -136,6 +136,12 @@ function SidebarContent({
             label: 'Configurations',
             to: configsPath,
             icon: SlidersHorizontal,
+          },
+          {
+            key: 'history',
+            label: 'Audit History',
+            to: historyPath,
+            icon: History,
           },
         ].map(({ key, label, to, icon: Icon }) =>
           to ? (

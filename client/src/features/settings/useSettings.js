@@ -4,6 +4,7 @@ import { useCurrentUser } from '../auth/useAuth.js';
 import { authKeys } from '../auth/authKeys.js';
 import { clearSessionState } from '../auth/authUtils.js';
 import { dashboardKeys } from '../dashboard/dashboardKeys.js';
+import { historyKeys } from '../history/historyKeys.js';
 import { isValidProjectId } from '../projects/projectSchemas.js';
 import {
   createConfigurationRequest,
@@ -20,8 +21,10 @@ import { isValidSettingKey } from './settingSchemas.js';
 
 const SETTINGS_STALE_TIME_MS = 15 * 1000;
 
-function handleUnauthorized(error, queryClient) {
+export function handleSettingUnauthorized(error, queryClient, expectedUserId) {
   if (error instanceof ApiError && error.status === 401) {
+    if (!expectedUserId) return;
+    if (queryClient.getQueryData(authKeys.me())?.id !== expectedUserId) return;
     clearSessionState(queryClient);
   }
 }
@@ -36,6 +39,9 @@ async function invalidateAfterSettingMutation(queryClient, userId, projectId, se
     }),
     queryClient.invalidateQueries({
       queryKey: dashboardKeys.project(userId, projectId),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: historyKeys.project(userId, projectId),
     }),
   ]);
 }
@@ -63,7 +69,7 @@ export function useProjectSettings(projectId, filters = {}) {
       try {
         return await listSettingsRequest(projectId, normalized, { signal });
       } catch (error) {
-        handleUnauthorized(error, queryClient);
+        handleSettingUnauthorized(error, queryClient, userId);
         throw error;
       }
     },
@@ -85,7 +91,7 @@ export function useProjectSetting(projectId, key) {
       try {
         return await getSettingByKeyRequest(projectId, key, { signal });
       } catch (error) {
-        handleUnauthorized(error, queryClient);
+        handleSettingUnauthorized(error, queryClient, userId);
         throw error;
       }
     },
@@ -108,7 +114,7 @@ export function useCreateFeatureFlag(projectId) {
           confirmProduction,
         });
       } catch (error) {
-        handleUnauthorized(error, queryClient);
+        handleSettingUnauthorized(error, queryClient, userId);
         throw error;
       }
     },
@@ -132,7 +138,7 @@ export function useToggleFeatureFlag(projectId) {
           confirmProduction,
         });
       } catch (error) {
-        handleUnauthorized(error, queryClient);
+        handleSettingUnauthorized(error, queryClient, userId);
         throw error;
       }
     },
@@ -158,7 +164,7 @@ export function useCreateConfiguration(projectId) {
           confirmProduction,
         });
       } catch (error) {
-        handleUnauthorized(error, queryClient);
+        handleSettingUnauthorized(error, queryClient, userId);
         throw error;
       }
     },
@@ -183,7 +189,7 @@ export function useUpdateConfigurationValue(projectId) {
           confirmProduction,
         });
       } catch (error) {
-        handleUnauthorized(error, queryClient);
+        handleSettingUnauthorized(error, queryClient, userId);
         throw error;
       }
     },
@@ -203,7 +209,7 @@ export function useUpdateSettingDescription(projectId) {
       try {
         return await updateSettingDescriptionRequest(projectId, key, description);
       } catch (error) {
-        handleUnauthorized(error, queryClient);
+        handleSettingUnauthorized(error, queryClient, userId);
         throw error;
       }
     },
@@ -223,7 +229,7 @@ export function useDeleteSetting(projectId) {
       try {
         return await deleteSettingRequest(projectId, key, { confirmProduction });
       } catch (error) {
-        handleUnauthorized(error, queryClient);
+        handleSettingUnauthorized(error, queryClient, userId);
         throw error;
       }
     },
@@ -241,6 +247,9 @@ export function useDeleteSetting(projectId) {
         }),
         queryClient.invalidateQueries({
           queryKey: dashboardKeys.project(userId, projectId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: historyKeys.project(userId, projectId),
         }),
       ]);
     },
