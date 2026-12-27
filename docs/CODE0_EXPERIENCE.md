@@ -83,3 +83,49 @@ Code0 reviewed the `runInTransaction` helper and raised two concerns plus one ve
 ### Outcome
 
 `runInTransaction` remained unchanged. Explicit session passing and `session.withTransaction()` retry handling were retained as documented, and non-duplicate error propagation plus awaited single-call session cleanup are explicitly covered by automated tests.
+
+## Activity 3 — Consumer Configuration Fallback and Resilience Review
+
+### Objective
+
+Independently evaluate Code0's review of the Consumer Playground fallback logic in [playgroundFallback.js](../client/src/features/playground/playgroundFallback.js) against the actual implementation in [playgroundApi.js](../client/src/features/playground/playgroundApi.js), [usePlaygroundConfig.js](../client/src/features/playground/usePlaygroundConfig.js), [apiClient.js](../client/src/lib/apiClient.js) and the consumer configuration contract in [API.md](API.md).
+
+### Code0 Contribution
+
+Code0 reviewed the fallback module (it did not implement the Consumer Playground) and raised three findings plus regression test recommendations:
+
+- `resolvePreviewEntry` may throw when `map` is `null`.
+- Empty configuration snapshots may incorrectly be discarded.
+- `isOutageError` classifies every `TypeError` as an outage.
+- Add regression tests covering missing cache, null map handling and unauthorized responses with cached data.
+
+### Recommendations Evaluated
+
+- **Null map access in `resolvePreviewEntry`:** Inspected `const hasOwn = Boolean(map) && typeof map === 'object' && Object.hasOwn(map, key);` in `playgroundFallback.js`.
+- **Empty configuration snapshots:** Checked `API.md`, `parseConsumerConfigResponse` in `playgroundApi.js` and `hasCache` in `resolveConsumerConfigState`.
+- **Broad `TypeError` outage classification:** Checked how `createApiClient` in `apiClient.js` normalizes `fetch` rejections before errors reach `playgroundFallback.js`.
+- **Regression test coverage:** Checked existing unit and integration tests in [playgroundApi.test.js](../client/src/features/playground/playgroundApi.test.js) and [playgroundPage.test.jsx](../client/src/features/playground/playgroundPage.test.jsx).
+
+### Accepted and Rejected Findings
+
+- **Rejected — `resolvePreviewEntry` throwing on `null`:** `Boolean(null)` evaluates to `false`, short-circuiting the `&&` expression before `Object.hasOwn(map, key)` executes. `resolveCheckoutPreviewValues` passes `config?.flags ?? null` and `config?.settings ?? null` and safely returns explicit defaults with `origin: 'default'`.
+- **Rejected — Empty configuration snapshots discarded:** Per `API.md`, a valid empty project response contains `{ flags: {}, settings: {} }`, and `parseConsumerConfigResponse` returns two truthy null-prototype objects. Both `resolveConsumerConfigState`'s `hasCache` check and the playground cache treat `{ flags: {}, settings: {} }` as a valid snapshot (while rejecting bare `{}` lacking `flags` and `settings`, which is not a valid configuration snapshot).
+- **Accepted — Overly broad `TypeError` check in `isOutageError`:** `createApiClient` already catches `fetch` failures (including `TypeError('Failed to fetch')`) and normalizes them into `ApiError` instances (`NETWORK_ERROR`, `TIMEOUT` or `ABORTED`). Keeping `return error instanceof TypeError;` mistakenly classified unrelated programming `TypeError`s as outages and masked them with fallback data. Removed the `TypeError` branch so only normalized `ApiError` outage failures (`NETWORK_ERROR`, `TIMEOUT`, `SIMULATED_OUTAGE`, `INVALID_RESPONSE` and HTTP `5xx`) trigger fallback.
+- **Accepted (independently identified, not raised by Code0) — Authorization and client-error precedence over outage simulation:** In `resolveConsumerConfigState`, `isSimulatedOutage` previously ran before checking whether `error` was an explicit HTTP `4xx` error (`400`, `401`, `403`, `404`), and `isOutageError` did not exclude `4xx` errors that carried `code: 'INVALID_RESPONSE'`. Similarly, `effectiveError` and `toggleSimulatedOutage` in `usePlaygroundConfig.js` allowed `simulatedOutage` to mask an active `4xx` error. Added `isClientOrAuthError` (`ApiError` with status `400`–`499`) and enforced it first in `isOutageError`, `resolveConsumerConfigState` and `usePlaygroundConfig.js` so `400`, `401`, `403` and `404` responses cannot be overridden by simulation, malformed-response classification or cached configuration.
+- **Accepted — Targeted regression tests:** Expanded `playgroundApi.test.js` to explicitly cover null/missing maps, valid empty vs bare `{}` snapshots, generic `Error` and unrelated `TypeError`, normalized `fetch` `NETWORK_ERROR`, HTTP `400`/`401`/`403`/`404` with cache and `isSimulatedOutage: true` (including `INVALID_RESPONSE` code on `401`/`403`), and recovery to `live`.
+
+### Independent Verification
+
+- Automated checks run in `client/` under Node `v24.24.0` (from `.nvmrc`) after the fixes and tests:
+  - `npm run lint` (`eslint .`): passed (0 errors, 0 warnings).
+  - `npm run format:check` (`prettier --check .`): passed.
+  - `npm test` (`vitest run`): passed (`20` test files, `215` tests passed — all `208` existing tests preserved plus `7` new regression tests).
+  - `npm run build` (`vite build`): passed (`463ms`; existing Vite `>500 kB` minified JS chunk advisory unchanged).
+  - `git diff --check`: passed.
+- No manual browser verification was performed in this environment.
+
+### Final Engineering Decisions
+
+- Left `resolvePreviewEntry` and valid empty-snapshot handling unchanged after confirming both already satisfied the contract.
+- Removed the raw `TypeError` outage fallback while preserving genuine normalized network, timeout, simulated outage, malformed-response and `5xx` fallback behaviour.
+- Added and enforced `isClientOrAuthError` ahead of `isSimulatedOutage`, `INVALID_RESPONSE` and cached fallback in both `playgroundFallback.js` and `usePlaygroundConfig.js`.
