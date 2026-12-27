@@ -7,6 +7,7 @@ import { ProjectOverviewPage } from '../pages/ProjectOverviewPage.jsx';
 import { FeatureFlagsPage } from '../pages/FeatureFlagsPage.jsx';
 import { ConfigurationsPage } from '../pages/ConfigurationsPage.jsx';
 import { HistoryPage } from '../pages/HistoryPage.jsx';
+import { PlaygroundPage } from '../pages/PlaygroundPage.jsx';
 import { NotFoundPage } from '../pages/NotFoundPage.jsx';
 import { RouteFallback } from '../components/layout/RouteFallback.jsx';
 import { ProtectedRoute } from '../features/auth/components/ProtectedRoute.jsx';
@@ -54,6 +55,10 @@ export function buildAppRoutes() {
         {
           path: '/projects/:projectId/history',
           element: <HistoryPage />,
+        },
+        {
+          path: '/projects/:projectId/playground',
+          element: <PlaygroundPage />,
         },
       ],
     },

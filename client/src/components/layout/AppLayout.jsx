@@ -22,10 +22,6 @@ import { ProjectSelector } from '../../features/projects/components/ProjectSelec
 import { ProjectDialog } from '../../features/projects/components/ProjectDialog.jsx';
 import { cn } from '../../lib/utils.js';
 
-const UPCOMING_NAV_ITEMS = [
-  { key: 'playground', label: 'Consumer Playground', icon: Play },
-];
-
 function SidebarContent({
   collapsed = false,
   activeProject,
@@ -58,6 +54,9 @@ function SidebarContent({
     ? `/projects/${activeProject.id}/configurations${envSuffix}`
     : null;
   const historyPath = activeProject ? `/projects/${activeProject.id}/history` : null;
+  const playgroundPath = activeProject
+    ? `/projects/${activeProject.id}/playground${envSuffix}`
+    : null;
 
   return (
     <div className="flex h-full flex-col bg-bg-secondary">
@@ -143,6 +142,12 @@ function SidebarContent({
             to: historyPath,
             icon: History,
           },
+          {
+            key: 'playground',
+            label: 'Consumer Playground',
+            to: playgroundPath,
+            icon: Play,
+          },
         ].map(({ key, label, to, icon: Icon }) =>
           to ? (
             <NavLink
@@ -180,40 +185,6 @@ function SidebarContent({
             </span>
           ),
         )}
-
-        <div className="pt-2">
-          {!collapsed && (
-            <p className="px-2.5 pb-1.5 font-mono text-[10px] font-medium tracking-wider text-text-muted uppercase">
-              Coming soon
-            </p>
-          )}
-          <div className="space-y-0.5">
-            {UPCOMING_NAV_ITEMS.map(({ key, label, icon: Icon }) => (
-              <span
-                key={key}
-                role="link"
-                aria-disabled="true"
-                title={
-                  collapsed ? `${label} (coming soon)` : `${label} is not yet available`
-                }
-                className={cn(
-                  'flex h-9 cursor-not-allowed items-center rounded-md text-[13px] text-text-muted opacity-70 select-none',
-                  collapsed ? 'justify-center px-0' : 'justify-between gap-2 px-2.5',
-                )}
-              >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  {!collapsed && <span className="truncate">{label}</span>}
-                </span>
-                {!collapsed && (
-                  <span className="shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[9px] font-medium tracking-wide text-text-muted uppercase">
-                    Soon
-                  </span>
-                )}
-              </span>
-            ))}
-          </div>
-        </div>
       </nav>
 
       <div
