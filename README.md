@@ -88,7 +88,7 @@ toggleops/
 │   ├── tests/                      # 13 Vitest + Supertest suites (279 tests)
 │   └── package.json
 └── docs/                           # Requirements, architecture, API, DB, testing, Code0 log
-    └── screenshots/                # Reserved for application screenshots
+    └── screenshots/                # 9 application screenshots embedded in README.md
 ```
 
 ## Database Design
@@ -312,7 +312,7 @@ All endpoints are served under `/api/v1`. Refer to [docs/API.md](docs/API.md) fo
 
 #### Audit History Diff View
 
-![Expanded Audit History timeline showing created max_upload_size snapshot and updated dark_mode before/after diff](docs/screenshots/06-audit-history-diff.png.png)
+![Expanded Audit History timeline showing created max_upload_size snapshot and updated dark_mode before/after diff](docs/screenshots/06-audit-history-diff.png)
 
 *Project-wide chronological audit log (`4 events`) showing an expanded `CREATED` snapshot and `UPDATED` before/after diff (`OFF` → `ON` in `DEV`).*
 

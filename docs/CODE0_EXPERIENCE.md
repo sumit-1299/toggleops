@@ -47,7 +47,7 @@ Code0 reviewed the existing project documentation and proposed updates covering:
 
 ### Outcome
 
-The design documentation baseline is now internally consistent across the four collections and core MVP invariants. Application implementation, automated testing and runtime verification have not yet been performed.
+The design documentation baseline is now internally consistent across the four collections and core MVP invariants. At the time of Activity 1 (prior to application implementation), automated testing and runtime verification had not yet been performed.
 
 ## Activity 2 — Transaction Helper Review and Verification
 
